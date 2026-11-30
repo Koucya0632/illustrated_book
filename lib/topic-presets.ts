@@ -13,6 +13,7 @@
 // deriving one list from the other, so re-curating a preset can never quietly
 // change what is free.
 
+import { destination, type DestinationId } from "./destinations";
 import { toZhHans } from "./opencc";
 import type { UiLang } from "./settings";
 
@@ -61,6 +62,20 @@ export const TOPIC_PRESETS: readonly TopicPreset[] = [
     isDefault: false,
   },
 ];
+
+/**
+ * The presets offered in a 地區, in its order (lib/destinations.ts). A request
+ * that states no 地區 is from an app older than per-地區 presets and keeps
+ * getting all of them.
+ */
+export function topicPresetsFor(id: DestinationId | undefined): readonly TopicPreset[] {
+  if (!id) return TOPIC_PRESETS;
+  return destination(id).topicPresetIds.map((presetId) => {
+    const preset = TOPIC_PRESETS.find((p) => p.id === presetId);
+    if (!preset) throw new Error(`${id} names unknown topic preset ${presetId}`);
+    return preset;
+  });
+}
 
 function presetName(p: TopicPreset, lang: UiLang): string {
   switch (lang) {

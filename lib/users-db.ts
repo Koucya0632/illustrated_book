@@ -47,12 +47,13 @@ export async function getSettings(userId: string): Promise<UserSettings> {
         study_categories: string;
         study_decks: string;
         learning_direction: string;
+        destination: string | null;
         ui_lang: string;
         font_size: string;
       }[]
     >`
       SELECT daily_goal, accent, show_zh, study_categories, study_decks,
-             learning_direction, ui_lang, font_size
+             learning_direction, destination, ui_lang, font_size
       FROM user_settings WHERE user_id = ${userId}::uuid LIMIT 1
     `;
     const r = rows[0];
@@ -64,6 +65,7 @@ export async function getSettings(userId: string): Promise<UserSettings> {
       studyCategories: (r.study_categories ?? "").split(",").filter(Boolean),
       studyDecks: (r.study_decks ?? "").split(",").filter(Boolean),
       learningDirection: r.learning_direction as UserSettings["learningDirection"],
+      destination: r.destination as UserSettings["destination"],
       uiLang: r.ui_lang as UserSettings["uiLang"],
       fontSize: r.font_size as UserSettings["fontSize"],
     });
@@ -77,12 +79,12 @@ export async function saveSettings(userId: string, s: UserSettings): Promise<voi
   await sql`
     INSERT INTO user_settings (
       user_id, daily_goal, accent, show_zh, study_categories, study_decks,
-      learning_direction, ui_lang, font_size, updated_at
+      learning_direction, destination, ui_lang, font_size, updated_at
     )
     VALUES (
       ${userId}::uuid, ${s.dailyGoal}, ${s.accent}, ${s.showZh},
       ${s.studyCategories.join(",")}, ${s.studyDecks.join(",")},
-      ${s.learningDirection}, ${s.uiLang}, ${s.fontSize}, now()
+      ${s.learningDirection}, ${s.destination}, ${s.uiLang}, ${s.fontSize}, now()
     )
     ON CONFLICT (user_id) DO UPDATE
       SET daily_goal       = EXCLUDED.daily_goal,
@@ -91,6 +93,7 @@ export async function saveSettings(userId: string, s: UserSettings): Promise<voi
           study_categories = EXCLUDED.study_categories,
           study_decks      = EXCLUDED.study_decks,
           learning_direction = EXCLUDED.learning_direction,
+          destination      = EXCLUDED.destination,
           ui_lang          = EXCLUDED.ui_lang,
           font_size        = EXCLUDED.font_size,
           updated_at       = now()

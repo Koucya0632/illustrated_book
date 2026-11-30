@@ -1,5 +1,7 @@
 // Per-user app settings. Server + client safe (no hooks, no Node imports).
 
+import { DEFAULT_DESTINATION, defaultDestinationFor, isDestinationId, learningDirectionFor, type DestinationId } from "./destinations";
+
 // Interface language for app chrome (iOS + web). `ja`/`en` are real interface
 // languages (iOS ships full translations); they do NOT change study content,
 // which stays Chinese-glossed — zh-Hans gets an OpenCC conversion, everything
@@ -22,6 +24,8 @@ export interface UserSettings {
   // The language being learned is independent from the app UI language.
   // A user may keep a Chinese UI while learning either English or Japanese.
   learningDirection: LearningDirection;
+  // The 地區 (lib/destinations.ts). Always one learned in `learningDirection`.
+  destination: DestinationId;
   uiLang: UiLang;
   fontSize: FontSize;
 }
@@ -32,7 +36,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showZh: true,
   studyCategories: [],
   studyDecks: [],
-  learningDirection: "zh-en",
+  learningDirection: learningDirectionFor(DEFAULT_DESTINATION),
+  destination: DEFAULT_DESTINATION,
   uiLang: "zh-Hant",
   fontSize: "md",
 };
@@ -109,19 +114,52 @@ export function studyDeckFor(direction: LearningDirection): "image-en" | "image-
   return direction === "zh-ja" ? "image-ja" : "image-en";
 }
 
+/**
+ * The direction and 地區, kept in agreement. A stated direction decides the
+ * language: apps from before 地區 existed send only that, and a 地區 they echo
+ * back from an earlier read may be stale. The 地區 is kept when it is learned
+ * in that direction, else the direction's first 地區 stands in. With no
+ * direction, a stated 地區 decides both.
+ */
+export function placeAndLanguage(
+  rawDirection: unknown,
+  rawDestination: unknown,
+): { learningDirection: LearningDirection; destination: DestinationId } {
+  const stated = LEARNING_DIRECTIONS.includes(rawDirection as LearningDirection)
+    ? (rawDirection as LearningDirection)
+    : undefined;
+  const destination = isDestinationId(rawDestination) ? rawDestination : undefined;
+  if (!stated) {
+    return destination
+      ? { learningDirection: learningDirectionFor(destination), destination }
+      : { learningDirection: DEFAULT_SETTINGS.learningDirection, destination: DEFAULT_SETTINGS.destination };
+  }
+  return {
+    learningDirection: stated,
+    destination: destination && learningDirectionFor(destination) === stated ? destination : defaultDestinationFor(stated),
+  };
+}
+
+/**
+ * A settings write, as POST /api/users/settings receives it. Apps from before
+ * 地區 send no `destination`: the stored one stays when it is still learned in
+ * the direction they send, so an old app saving its daily goal does not move
+ * a learner to another 地區 of the same language.
+ */
+export function settingsFromWrite(body: unknown, stored: UserSettings): UserSettings {
+  const raw = (typeof body === "object" && body !== null && !Array.isArray(body) ? body : {}) as Partial<UserSettings>;
+  return normalizeSettings("destination" in raw ? raw : { ...raw, destination: stored.destination });
+}
+
 // Coerce arbitrary input into a valid, complete settings object.
 export function normalizeSettings(raw: Partial<UserSettings> | null | undefined): UserSettings {
   return {
+    ...placeAndLanguage(raw?.learningDirection, raw?.destination),
     dailyGoal: clampDailyGoal(Number(raw?.dailyGoal)),
     accent: raw?.accent === "uk" || raw?.accent === "au" ? raw.accent : "us",
     showZh: typeof raw?.showZh === "boolean" ? raw.showZh : DEFAULT_SETTINGS.showZh,
     studyCategories: normalizeStudyCategories(raw?.studyCategories),
     studyDecks: normalizeStudyDecks(raw?.studyDecks),
-    learningDirection: LEARNING_DIRECTIONS.includes(
-      raw?.learningDirection as LearningDirection,
-    )
-      ? (raw!.learningDirection as LearningDirection)
-      : "zh-en",
     uiLang: normalizeUiLang(raw?.uiLang),
     fontSize: FONT_SIZES.includes(raw?.fontSize as FontSize) ? (raw!.fontSize as FontSize) : "md",
   };

@@ -23,6 +23,7 @@
 // from `pin`/`tag` (every marker on its true place, its name on a tag joined
 // by a line). Both come from tools/travel-japan in the parent repo.
 
+import type { DestinationId } from "../destinations";
 import { toZhHans } from "../opencc";
 import type { UiLang } from "../settings";
 import { CHUBU } from "./japan/chubu";
@@ -136,7 +137,8 @@ export interface CountryMap {
 }
 
 export interface TravelDestination {
-  id: string;
+  /** The 地區 it is (lib/destinations.ts); only a learner there is sent it. */
+  id: DestinationId;
   name: Names;
   /**
    * The language of the place. A 自製圖鑑 card may be tagged to a spot here

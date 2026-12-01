@@ -270,6 +270,21 @@ const DDL = [
          CHECK (learning_direction IN ('zh-en','zh-ja'));
      END IF;
    END $$`,
+  // 地區 (lib/destinations.ts, parent repo ADR 0004). Nullable on purpose:
+  // rows written before this column, or by a revision still serving while a
+  // build migrates, have none, and readers take the first 地區 learned in
+  // `learning_direction` — as they do for a 地區 that disagrees with it.
+  `ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS destination TEXT`,
+  `DO $$ BEGIN
+     IF NOT EXISTS (
+       SELECT 1 FROM pg_constraint
+       WHERE conname = 'user_settings_destination_chk'
+     ) THEN
+       ALTER TABLE user_settings
+         ADD CONSTRAINT user_settings_destination_chk
+         CHECK (destination IN ('japan','australia'));
+     END IF;
+   END $$`,
   // Additive: multi-theme study filter (comma-joined category id list; '' = no
   // theme picked). Replaces the single-value `study_category`, which we keep
   // for rollback safety. Backfill: rows that previously had a real id (not

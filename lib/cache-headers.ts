@@ -9,7 +9,8 @@
 
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { normalizeUiLang, type UiLang } from "./settings";
+import { normalizeUiLang, type LearningDirection, type UiLang } from "./settings";
+import { destinationScopeOf, learningDirectionFor, type DestinationId } from "./destinations";
 
 export const CATALOGUE_CLIENT_CACHE = "public, max-age=60";
 export const CATALOGUE_EDGE_CACHE = "public, s-maxage=300, stale-while-revalidate=3600";
@@ -44,12 +45,18 @@ export function readLang(req: Request, fallback: UiLang = "zh-Hant"): UiLang {
   return raw == null ? fallback : normalizeUiLang(raw);
 }
 
+/** The 地區 a request states, or undefined (`destinationScopeOf`). */
+export function readDestinationScope(req: Request): DestinationId | undefined {
+  return destinationScopeOf(new URL(req.url).searchParams);
+}
+
+/** The language a request is scoped to, whichever of `?destination=` and `?learning=` it states. */
 export function readLearningDirection(
   req: Request,
-  fallback: "zh-en" | "zh-ja" = "zh-en",
-): "zh-en" | "zh-ja" {
-  const raw = new URL(req.url).searchParams.get("learning");
-  return raw === "zh-en" || raw === "zh-ja" ? raw : fallback;
+  fallback: LearningDirection = "zh-en",
+): LearningDirection {
+  const destination = readDestinationScope(req);
+  return destination ? learningDirectionFor(destination) : fallback;
 }
 
 /**
@@ -64,5 +71,5 @@ export function readLearningDirection(
  */
 export function hasExplicitLanguageScope(req: Request): boolean {
   const params = new URL(req.url).searchParams;
-  return params.has("lang") && params.has("learning");
+  return params.has("lang") && (params.has("learning") || params.has("destination"));
 }

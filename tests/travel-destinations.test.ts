@@ -210,9 +210,11 @@ test("the answer route judges a public card by its word as well as its category"
   assert.ok(src.includes("wordId: card.word.id"));
 });
 
-test("/api/travel is 日文 only, served from the dictionary, and cached as public", () => {
+test("/api/travel sends a learner only their own 地區's, served from the dictionary, and cached as public", () => {
   const route = readFileSync(new URL("../app/api/travel/route.ts", import.meta.url), "utf8");
-  assert.match(route, /learning !== "zh-ja"/);
+  assert.match(route, /readDestinationScope\(req\) \?\? DEFAULT_DESTINATION/);
+  assert.match(route, /TRAVEL_DESTINATIONS\.filter\(\(d\) => d\.id === place\)/);
+  assert.match(route, /getAllCardWords\(lang, learningDirectionFor\(place\)\)/);
   assert.match(route, /localizeTravelDestinations\(/);
   const config = readFileSync(new URL("../next.config.js", import.meta.url), "utf8");
   assert.ok(config.includes('publicEntry("/api/travel")'));

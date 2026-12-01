@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUserId } from "@/lib/current-user";
 import { getSettings, saveSettings } from "@/lib/users-db";
-import { normalizeSettings } from "@/lib/settings";
+import { settingsFromWrite } from "@/lib/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,9 +22,9 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "invalid body" }, { status: 400 });
   }
-  // normalizeSettings clamps every field to a valid value, so untrusted input
-  // can't write garbage.
-  const settings = normalizeSettings(body as Record<string, unknown>);
+  // Every field is clamped to a valid value, so untrusted input can't write
+  // garbage; a write without a 地區 keeps the stored one when it still fits.
+  const settings = settingsFromWrite(body, await getSettings(userId));
   await saveSettings(userId, settings);
   return NextResponse.json({ ok: true, settings });
 }

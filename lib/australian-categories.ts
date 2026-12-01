@@ -1,3 +1,4 @@
+import { destinationScopeOf } from "./destinations";
 import type { LearningDirection } from "./settings";
 import type { AustralianWordVariants } from "./australian-word-variants";
 
@@ -18,11 +19,11 @@ export function filterAustralianCategories<T extends { id: string }>(
   return categories.filter((category) => category.id !== AUSTRALIAN_RENTAL_CATEGORY || active);
 }
 
-/** Clients without a valid direction cannot discover regional rental words,
- * because their category request also cannot select a regional topic. */
+/** Clients that state no 地區 or direction cannot discover regional rental
+ * words, because their category request also cannot select a regional topic. */
 export function legacyRentalWordVisible(id: string, requestUrl: string): boolean {
-  const direction = new URL(requestUrl).searchParams.get("learning");
-  return direction === "zh-en" || direction === "zh-ja" || !(AUSTRALIAN_RENTAL_WORDS as readonly string[]).includes(id);
+  return destinationScopeOf(new URL(requestUrl).searchParams) !== undefined ||
+    !(AUSTRALIAN_RENTAL_WORDS as readonly string[]).includes(id);
 }
 
 /** Apply a direction-specific view of saved selections without deleting them.

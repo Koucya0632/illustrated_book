@@ -12,6 +12,15 @@ image from `Dockerfile`, which runs `scripts/migrate.ts` against production befo
 `next build`, the same order Vercel's production build used. The workflow then deploys the
 image and sets `VERCEL_GIT_COMMIT_SHA` to the pushed commit.
 
+A deploy only creates a revision. Where traffic goes is a separate service setting, and it must
+follow the latest revision (`gcloud run services update-traffic … --to-latest`). From 2026-11-28
+to 12-02 it was pinned to a revision deployed by hand, and every deploy from `main` went green
+while serving 0%. The workflow's `deploy/check-serving.mjs` step now fails the deploy when the
+new revision is not serving all traffic or traffic is pinned. To test a revision before it
+serves, give it a tag instead of pinning: `--set-tags=candidate=<revision>` serves it at
+`https://candidate---tuji-web-mz5af2jpqq-an.a.run.app` with 0% of traffic; remove the tag
+afterwards with `--remove-tags=candidate`.
+
 ## Environment variables live in two places
 
 - Runtime values are set on the Cloud Run service. Change one with

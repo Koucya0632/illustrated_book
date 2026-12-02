@@ -91,6 +91,7 @@ function rowToWord(r: Row): { word: Word; localizedTexts: LocalizedTextMap } {
       cefr_level: string | null;
       sort_order: number;
       translations: Record<string, string> | null;
+      audio_by_locale: Record<string, string> | null;
     }[]
   >(r.examples, []);
   const examples: Example[] = rawExamples.map((e) => {
@@ -99,6 +100,7 @@ function rowToWord(r: Row): { word: Word; localizedTexts: LocalizedTextMap } {
       en: e.sentence,
       zh: translations.zh ?? "",
       translations,
+      audioUrls: e.audio_by_locale && Object.keys(e.audio_by_locale).length ? e.audio_by_locale : undefined,
       cefrLevel: (e.cefr_level as CEFRLevel) ?? undefined,
       sortOrder: e.sort_order,
     };
@@ -208,6 +210,7 @@ const fetchShardFromDb = unstable_cache(
                   'sentence',     e.sentence,
                   'cefr_level',   e.cefr_level,
                   'sort_order',   e.sort_order,
+                  'audio_by_locale', (SELECT jsonb_object_agg(m.locale, m.url) FROM word_example_media m WHERE m.example_id = e.id),
                   'translations', (SELECT jsonb_object_agg(t.language, t.translation)
                                    FROM word_example_translations t
                                    WHERE t.example_id = e.id)
@@ -250,7 +253,8 @@ const fetchShardFromDb = unstable_cache(
   // v8: added per-locale pronunciation audio (audio_by_locale).
   // v9: split into CATALOGUE_SHARDS entries (the shard number is part of the
   // key via the argument). Changing CATALOGUE_SHARDS needs a bump too.
-  ["all-words-v9"],
+  // v10: example audio is included in the cached catalogue projection.
+  ["all-words-v10"],
   { tags: ["words"], revalidate: CATALOGUE_REVALIDATE_SECONDS },
 );
 

@@ -292,7 +292,7 @@ export default async function WordDetailPage(props: { params: Promise<{ id: stri
                   return (
                   <div key={i} className="flex items-center gap-3.5 rounded-[18px] bg-white px-4 py-3.5 shadow-soft">
                     <span className="shrink-0">
-                      <PronunciationButton text={sentence} size="sm" />
+                      <PronunciationButton text={sentence} audioUrls={ex.audioUrls} size="sm" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-[15px] font-semibold leading-relaxed text-tuji-ink">

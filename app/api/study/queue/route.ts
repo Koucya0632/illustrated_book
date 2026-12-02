@@ -34,6 +34,7 @@ import { checkStudyList, wordListLimits } from "@/lib/word-lists/policy";
 import { pickAtlasDefinition, pickAtlasGloss } from "@/lib/atlas/gloss";
 import { hintDefinition } from "@/lib/study-hint";
 import { readLang, readLearningDirection } from "@/lib/cache-headers";
+import { compressedJson } from "@/lib/http/compress";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -424,12 +425,15 @@ export async function GET(req: Request) {
     });
 
     const totalMs = Math.round(performance.now() - t0);
-    return NextResponse.json(
+    // ~240 KB per call (examples and choices for every card), the largest
+    // per-user response Cloud Run sends; compressedJson cuts what it bills.
+    return compressedJson(
       {
         queue: withExamples,
         stats: addStats(stats, customStats, { ...savedStats, new: savedNew, due: savedDue }),
         communityStats: wantsCommunity ? savedStats : undefined,
       },
+      req,
       {
         headers: {
           "Server-Timing": [

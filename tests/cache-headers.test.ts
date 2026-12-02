@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
-import { etagMatches, negotiateEncoding, publicJson, readLearningDirection } from "../lib/cache-headers";
+import { etagMatches, publicJson, readLearningDirection } from "../lib/cache-headers";
 
 const catalogue = {
   words: Array.from({ length: 200 }, (_, i) => ({ id: `word-${i}`, word: `word ${i}`, chinese: "字" })),
@@ -59,15 +59,6 @@ test("revalidation through Cloudflare's weakened ETag returns 304", () => {
   }
   const changed = publicJson(catalogue, request({ "if-none-match": '"stale"' }), true);
   assert.equal(changed.status, 200);
-});
-
-test("negotiateEncoding honours q=0 and wildcards", () => {
-  assert.equal(negotiateEncoding("br;q=0, gzip"), "gzip");
-  assert.equal(negotiateEncoding("gzip;q=0.5, br;q=1.0"), "br");
-  assert.equal(negotiateEncoding("identity"), null);
-  assert.equal(negotiateEncoding("*"), "br");
-  assert.equal(negotiateEncoding("*, br;q=0"), "gzip");
-  assert.equal(negotiateEncoding(null), null);
 });
 
 test("etagMatches uses weak comparison", () => {

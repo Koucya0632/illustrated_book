@@ -37,4 +37,10 @@ jobs:
       - run: >
           gcloud run deploy tuji-web --project="$PROJECT" --region="$REGION"
           --image="$IMAGE" --update-env-vars=VERCEL_GIT_COMMIT_SHA="$GITHUB_SHA"
+      # A deploy only creates a revision; the service decides where traffic goes.
+      # Fail when this commit is not serving all of it (deploy/check-serving.mjs).
+      - name: Check this commit is serving
+        run: >
+          gcloud run services describe tuji-web --project="$PROJECT" --region="$REGION" --format=json
+          | node deploy/check-serving.mjs "$GITHUB_SHA"
       - run: curl -sf -o /dev/null https://tuji.nexflow.team/robots.txt

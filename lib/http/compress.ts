@@ -1,8 +1,9 @@
-// Response compression for JSON Route Handlers.
+// Response compression for Route Handlers.
 //
-// Next compresses rendered pages but not Route Handler responses, so JSON left
-// Cloud Run uncompressed and Cloudflare only compressed it on the way to the
-// client. Cloud Run bills the origin→Cloudflare bytes. Cloudflare asks the
+// Next compresses rendered pages but not Route Handler or metadata route
+// responses, so API JSON and the sitemap left Cloud Run uncompressed and
+// Cloudflare only compressed them on the way to the client. Cloud Run bills
+// the origin→Cloudflare bytes. Cloudflare asks the
 // origin for gzip/br and decodes for clients that can't take them. Brotli
 // quality 5 brings the catalogue (/api/words, ~585 KB) to about 18% in ~7 ms.
 
@@ -54,13 +55,18 @@ export function encodeBody(body: string, encoding: ContentEncoding | null): stri
   );
 }
 
-/** `NextResponse.json`, compressed when the caller accepts it. */
-export function compressedJson(payload: unknown, req: Request, init: ResponseInit = {}): NextResponse {
-  const body = JSON.stringify(payload);
+/** A response for a text body, compressed when the caller accepts it. */
+export function compressedResponse(body: string, req: Request, init: ResponseInit = {}): NextResponse {
   const { encoding, vary } = chooseEncoding(body, req);
   const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
   for (const [name, value] of Object.entries(vary)) headers.set(name, value);
   if (encoding) headers.set("Content-Encoding", encoding);
   return new NextResponse(encodeBody(body, encoding), { ...init, headers });
+}
+
+/** `NextResponse.json`, compressed when the caller accepts it. */
+export function compressedJson(payload: unknown, req: Request, init: ResponseInit = {}): NextResponse {
+  const headers = new Headers(init.headers);
+  headers.set("Content-Type", "application/json");
+  return compressedResponse(JSON.stringify(payload), req, { ...init, headers });
 }

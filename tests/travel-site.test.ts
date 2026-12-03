@@ -45,7 +45,7 @@ test("a spot page exists only for an open spot of that city", () => {
 });
 
 test("the sitemap lists only open spots, and /travel only when there is somewhere to go", () => {
-  const src = read("app/sitemap.ts");
+  const src = read("app/sitemap.xml/route.ts");
   assert.match(src, /\.filter\(\(spot\) => spot\.open\)/);
   assert.match(src, /travel\.cities\.length > 0/);
 });

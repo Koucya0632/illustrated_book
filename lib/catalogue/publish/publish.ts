@@ -23,8 +23,11 @@ import {
   resolveDraftExampleIds,
   rollbackDatabase,
 } from "./database";
+import { withPublishJournalLock } from "./journal-lock";
 import { loadSharedPlan } from "./publication-scope";
 import { sameValue, sha256 } from "./plan";
+import { isChubu01Publication } from "./chubu01-publication";
+import { isJapanPublication } from "./japan-publication";
 import {
   buildStorageObjects,
   stageStorage,
@@ -88,6 +91,7 @@ export type PublishDeps = {
   /** Repository root every plan path is relative to. */
   root: string;
   expectedRelease?: string;
+  verifyRetentionScope?: () => Promise<unknown>;
   log?: (line: string) => void;
 };
 
@@ -111,13 +115,13 @@ function readJson<T>(file: string): T {
   return JSON.parse(fs.readFileSync(file, "utf8")) as T;
 }
 
-function writeJsonAtomic(file: string, value: unknown) {
+export function writeApplyManifest(file: string, manifest: ApplyManifest) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
     const fd = fs.openSync(temporary, "wx", 0o600);
     try {
-      fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+      fs.writeFileSync(fd, `${JSON.stringify(manifest, null, 2)}\n`);
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -148,10 +152,18 @@ function assertWriteConfirmation(
   }
 }
 
+/** Mutable upload flags can change on resume. Object identity cannot. */
+export function assertManifestStoragePlan(
+  recorded: readonly StorageObjectPlan[],
+  expected: readonly StorageObjectPlan[],
+) {
+  const identity = ({ key, bucket, storagePath, url, localFile, bytes, contentSha256, mimeType }: StorageObjectPlan) =>
+    ({ key, bucket, storagePath, url, localFile, bytes, contentSha256, mimeType });
+  assertRowSet("manifest Storage plan", recorded.map(identity), expected.map(identity));
+}
+
 /** Load and verify against the catalogue and the code that will run it. */
 export const loadPlan = loadSharedPlan;
-
-const activeLockClients = new WeakSet<Sql>();
 
 export async function publishRelease(planFile: string, request: PublishRequest, deps: PublishDeps): Promise<PublishOutcome> {
   const admission = loadPlan(planFile, deps.root, deps.expectedRelease);
@@ -159,35 +171,19 @@ export async function publishRelease(planFile: string, request: PublishRequest, 
       admission.plan.storageTarget?.fingerprint !== deps.target.storageFingerprint) {
     throw new Error("publish plan targets differ from its reviewed database or physical Storage preflight");
   }
+  if (isChubu01Publication(admission.plan) || isJapanPublication(admission.plan)) {
+    if (deps.target.storageBackend !== "r2" || !deps.verifyRetentionScope) {
+      throw new Error("Japan travel publication requires verified dedicated R2 retention");
+    }
+    if (request.mode !== "rollback") await deps.verifyRetentionScope();
+  }
   if (request.mode === "dry-run") return executeRelease(planFile, request, deps, admission, async () => {});
   const { lockSql, sql } = deps;
   if (!lockSql || lockSql === sql || lockSql.options.max !== 1) {
     throw new Error("publisher requires a dedicated single-connection database lock client");
   }
-  if (activeLockClients.has(lockSql)) throw new Error("release is locked by another publisher");
-  activeLockClients.add(lockSql);
-  // The pool can reconnect safely. Recheck the backend PID and lock after reconnect.
-  const connection = lockSql;
-  try {
-    const [lock] = await connection`SELECT pg_try_advisory_lock(hashtext('tuji-release-journal'), hashtext(${admission.plan.series})) AS held,
-      pg_backend_pid() AS pid`;
-    if (!lock.held) throw new Error("release is locked by another publisher");
-    try {
-      const assertHeld = async () => {
-        const [state] = await connection`SELECT pg_backend_pid() AS pid, EXISTS (
-          SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND granted
-            AND classid=(hashtext('tuji-release-journal')::bigint & 4294967295)::oid
-            AND objid=(hashtext(${admission.plan.series})::bigint & 4294967295)::oid AND objsubid=2
-        ) AS held`;
-        if (state.pid !== lock.pid || !state.held) throw new Error("publisher journal lock was lost");
-      };
-      return await executeRelease(planFile, request, deps, admission, assertHeld);
-    } finally {
-      await connection`SELECT pg_advisory_unlock(hashtext('tuji-release-journal'), hashtext(${admission.plan.series}))`;
-    }
-  } finally {
-    activeLockClients.delete(lockSql);
-  }
+  return withPublishJournalLock(lockSql, admission.plan.series, assertHeld =>
+    executeRelease(planFile, request, deps, admission, assertHeld));
 }
 
 async function executeRelease(
@@ -230,7 +226,7 @@ async function executeRelease(
     }
     const journal = async () => {
       await assertHeld();
-      writeJsonAtomic(manifestFile, manifest);
+      writeApplyManifest(manifestFile, manifest);
     };
     manifest.status = "rolling-back";
     manifest.updatedAt = new Date().toISOString();
@@ -282,6 +278,7 @@ async function executeRelease(
     categoryExists: Boolean(preflight.category),
     categoryMatches: preflight.categoryMatches,
     categoryTranslationMatches: preflight.categoryTranslationMatches,
+    reusedMatches: preflight.reusedMatches,
     writeReady: preflight.writeReady,
   };
   (deps.log ?? console.log)(JSON.stringify(summary, null, 2));
@@ -300,6 +297,7 @@ async function executeRelease(
   const resumeFile = request.resume ? path.resolve(root, request.resume) : null;
   const directory = journalDirectory;
   if (!resumeFile) {
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     // An interrupted Storage phase may leave no database rows. It must still
     // resume its original journal rather than reserve a second set of IDs.
     const unfinished = fs.readdirSync(directory)
@@ -342,14 +340,14 @@ async function executeRelease(
     storageTargetFingerprint: target.storageFingerprint,
     planFile: relative(planFile),
     planSha256,
-    categoryExistedBefore: Boolean(preflight.category),
+    categoryExistedBefore: isJapanPublication(plan) ? false : Boolean(preflight.category),
     categoryBefore: preflight.category,
     resolvedExampleIds: {},
     storageObjects: [],
   };
   const journal = async () => {
     await assertHeld();
-    writeJsonAtomic(manifestFile, manifest);
+    writeApplyManifest(manifestFile, manifest);
   };
   if (prior) {
     if (manifest.databaseHostFingerprint !== target.hostFingerprint) {
@@ -384,19 +382,21 @@ async function executeRelease(
     if (manifest.storageObjects.length === 0) {
       manifest.storageObjects = expectedStorageObjects;
     } else {
-      const identity = ({ key, bucket, storagePath, url, localFile, bytes, contentSha256, mimeType }: StorageObjectPlan) =>
-        ({ key, bucket, storagePath, url, localFile, bytes, contentSha256, mimeType });
-      assertRowSet(
-        "manifest Storage plan",
-        manifest.storageObjects.map(identity),
-        expectedStorageObjects.map(identity),
-      );
+      assertManifestStoragePlan(manifest.storageObjects, expectedStorageObjects);
     }
+    const assertMediaRetention = async () => {
+      if (target.storageBackend !== "r2") return;
+      if (!storage.assertRetention) throw new Error("publisher requires verified R2 media retention");
+      await storage.assertRetention(manifest.storageObjects);
+      if (isJapanPublication(plan)) await deps.verifyRetentionScope!();
+    };
+    await assertMediaRetention();
     if (preflight.alreadyPublished) {
       await verifyAllRemoteObjects(storage, manifest.storageObjects);
       await sql.begin((tx) =>
         assertStoredContentMatchesPlan(tx, plan, manifest.resolvedExampleIds, manifest, "published"),
       );
+      await assertMediaRetention();
       manifest.status = "applied";
       manifest.failure = undefined;
       manifest.appliedAt ??= new Date().toISOString();
@@ -410,11 +410,17 @@ async function executeRelease(
     manifest.updatedAt = new Date().toISOString();
     await journal();
     await stageStorage(storage, root, manifest, journal, log);
+    await assertMediaRetention();
     await verifyAllRemoteObjects(storage, manifest.storageObjects);
     await assertHeld();
     await sql.begin(async (tx) => {
       const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('tuji-release-publisher'), hashtext(${plan.series})) AS held`;
       if (!lock.held) throw new Error("release is locked by another database transaction");
+      if (isJapanPublication(plan)) {
+        await tx`SELECT pg_advisory_xact_lock(hashtext('tuji-release-publisher'), hashtext('japan-travel-catalogue'))`;
+        const currentPlan = loadPlan(planFile, root, deps.expectedRelease);
+        if (currentPlan.planSha256 !== planSha256) throw new Error("reviewed Japan release plan changed during staging");
+      }
       const current = await inspectDatabase(tx as unknown as Sql, plan);
       if (!current.newSeries || !current.writeReady ||
           !sameValue(current.category, manifest.categoryBefore)) {
@@ -422,6 +428,9 @@ async function executeRelease(
       }
       await insertDraftContent(tx, plan, manifest.resolvedExampleIds);
       await publishDraft(tx, plan, manifest);
+      // Publication trusts the separate administrator who controls this rule.
+      // This recheck detects drift but cannot fence that administrator at commit.
+      await assertMediaRetention();
       await assertHeld();
     });
     manifest.status = "applied";

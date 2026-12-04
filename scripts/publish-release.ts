@@ -22,6 +22,10 @@ import {
   type PublishRequest,
 } from "../lib/catalogue/publish/publish";
 import { storageTarget, liveStoragePort } from "../lib/catalogue/publish/storage";
+import { verifyJapanRetentionScope } from "../lib/catalogue/publish/r2-storage";
+import { isJapanTravelRelease } from "../lib/catalogue/japan-releases";
+import { CHUBU01 } from "../lib/storage/chubu01-media";
+import { chubu01DatabaseUrl } from "../lib/catalogue/publish/chubu01-publication";
 
 function argument(name: string): string | null {
   const index = process.argv.indexOf(name);
@@ -40,10 +44,16 @@ async function main() {
   if (rollbackFile && (apply || resumeFile)) throw new Error("do not combine --rollback with --apply or --resume");
   if (resumeFile && !apply) throw new Error("--resume requires --apply");
 
-  const root = process.cwd();
-  const descriptor = publishDescriptor(release);
-  const planFile = path.resolve(root, argument("--plan") ?? path.join(descriptor.prepDirectory, "publish-plan.json"));
-  const databaseUrl = process.env.DATABASE_URL?.trim();
+  const chubu = release === CHUBU01;
+  const japan = chubu || isJapanTravelRelease(release);
+  const descriptor = japan ? null : publishDescriptor(release);
+  const planArg = argument("--plan");
+  if (!planArg && japan) throw new Error("Japan travel publication requires --plan <prepared-plan.json>");
+  const workspace = japan ? argument("--workspace") : null;
+  if (japan && !workspace) throw new Error("Japan travel publication requires --workspace <Tuji-workspace>");
+  const root = path.resolve(workspace ?? process.cwd());
+  const planFile = planArg ? path.resolve(planArg) : path.join(root, descriptor?.prepDirectory ?? `output/${release}-publication`, "publish-plan.json");
+  const databaseUrl = japan ? chubu01DatabaseUrl(process.env) : process.env.DATABASE_URL?.trim();
   if (!databaseUrl) throw new Error("missing DATABASE_URL");
   const storageEnv = { ...process.env };
   const target = storageTarget(storageEnv);
@@ -65,7 +75,9 @@ async function main() {
       lockSql,
       storage: liveStoragePort(storageEnv),
       root,
-      expectedRelease: descriptor.release,
+      expectedRelease: release,
+      verifyRetentionScope: release === CHUBU01 || isJapanTravelRelease(release)
+        ? () => verifyJapanRetentionScope(storageEnv, release) : undefined,
       target: {
         hostFingerprint: databaseHostFingerprint(databaseUrl),
         storageBackend: target.backend,

@@ -24,12 +24,12 @@ function writeJson(root: string, relative: string, value: unknown) {
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-export async function buildReleaseFixture(root: string) {
+export async function buildReleaseFixture(root: string, seriesOverride?: string) {
   // publicObjectUrl reads this at call time; the plan, the fake Storage and the
   // publisher all mint URLs against it.
   process.env.NEXT_PUBLIC_ASSET_BASE_URL = FIXTURE_ASSET_BASE;
   const tag = randomUUID().slice(0, 6);
-  const series = `fixture-topic-${tag}`;
+  const series = seriesOverride ?? `fixture-topic-${tag}`;
   const dir = `output/release-fixture-${tag}`;
   const descriptor: ReleasePublishDescriptor = {
     release: `${series}-2026-12`,
@@ -175,8 +175,11 @@ export async function buildReleaseFixture(root: string) {
 export function memoryStorage() {
   const objects = new Map<string, { bytes: Buffer; contentType: string }>();
   let puts = 0;
-  const state = { failAfterPuts: Infinity };
+  const state = { failAfterPuts: Infinity, retention: true };
   const storage: StoragePort = {
+    async assertRetention() {
+      if (!state.retention) throw new Error("simulated R2 retention lost");
+    },
     async list(bucket) {
       return [...objects.keys()].filter((key) => key.startsWith(`${bucket}/`)).map((key) => key.slice(bucket.length + 1));
     },

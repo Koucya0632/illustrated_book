@@ -4,6 +4,8 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { CHUBU01 } from "../../storage/chubu01-media";
+import type { JapanTravelRelease } from "../japan-releases";
 import type { ReleaseBucket, StoragePort } from "./storage";
 
 export function r2PublisherTarget(env: NodeJS.ProcessEnv) {
@@ -25,10 +27,71 @@ export function r2PublisherTarget(env: NodeJS.ProcessEnv) {
   return { backend: "r2" as const, accountId, bucket, endpoint, publicBase, forcePathStyle: env.R2_FORCE_PATH_STYLE === "true" };
 }
 
+type LockRule = { enabled?: unknown; prefix?: unknown; condition?: { type?: unknown } };
+
+async function readR2LockRules(
+  target: ReturnType<typeof r2PublisherTarget>,
+  lockReadToken: string | undefined,
+): Promise<LockRule[]> {
+  if (!lockReadToken) throw new Error("publisher requires an R2 lock configuration read token");
+  const url = `https://api.cloudflare.com/client/v4/accounts/${target.accountId}/r2/buckets/${target.bucket}/lock`;
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${lockReadToken}` },
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`publisher could not read R2 bucket lock rules (HTTP ${response.status})`);
+  const body = await response.json() as {
+    success?: unknown;
+    result?: { rules?: LockRule[] };
+  };
+  const rules = body?.result?.rules;
+  if (body?.success !== true || !Array.isArray(rules)) {
+    throw new Error("publisher could not verify R2 bucket lock rules");
+  }
+  return rules;
+}
+
+/** The Chubu 01 scope is narrower than the generic per-object retention test.
+ * A bucket-wide or ancestor lock could pass that test and affect maintenance
+ * outside the two media directories. */
+export async function verifyJapanRetentionScope(env: NodeJS.ProcessEnv, release: JapanTravelRelease | typeof CHUBU01) {
+  const target = r2PublisherTarget(env);
+  const rules = await readR2LockRules(target, env.R2_PUBLISHER_LOCK_READ_TOKEN?.trim());
+  const expected = ["word-images", "word-audio"].map(bucket => `${bucket}/japan/${release}/`);
+  if (rules.some(rule => !rule || typeof rule.enabled !== "boolean")) {
+    throw new Error("publisher could not verify the scope of an R2 bucket lock rule");
+  }
+  const enabled = rules.filter(rule => rule.enabled === true).map(rule => ({
+    prefix: rule.prefix === undefined ? "" : rule.prefix,
+    type: rule.condition?.type,
+  }));
+  for (const { prefix, type } of enabled) {
+    if (typeof prefix !== "string" || (type !== "Indefinite" && type !== "Age" && type !== "Date")) {
+      throw new Error("publisher could not verify the scope of an enabled R2 bucket lock rule");
+    }
+    if (expected.some(scope => scope !== prefix && scope.startsWith(prefix))) {
+      throw new Error(`${release} retention extends outside the dedicated media prefixes`);
+    }
+  }
+  for (const prefix of expected) {
+    if (!enabled.some(rule => rule.prefix === prefix && rule.type === "Indefinite")) {
+      throw new Error(`${release} is missing an enabled indefinite lock for ${prefix}`);
+    }
+  }
+  return { bucket: target.bucket, publicBase: target.publicBase, verifiedPrefixes: expected };
+}
+
+export function verifyChubu01RetentionScope(env: NodeJS.ProcessEnv) {
+  return verifyJapanRetentionScope(env, CHUBU01);
+}
+
 /** One target for every operation. The publisher uses the S3 conditional
  * request and compares the complete direct and public representations. */
 export function r2PublisherStorage(env: NodeJS.ProcessEnv): StoragePort {
   const target = r2PublisherTarget(env);
+  const lockReadToken = env.R2_PUBLISHER_LOCK_READ_TOKEN?.trim();
   const { R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey } = env;
   let client: S3Client | undefined;
   const s3 = () => {
@@ -45,6 +108,20 @@ export function r2PublisherStorage(env: NodeJS.ProcessEnv): StoragePort {
   const publicUrl = (bucket: ReleaseBucket, path: string) =>
     `${target.publicBase}/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
   return {
+    async assertRetention(objects) {
+      const rules = await readR2LockRules(target, lockReadToken);
+      const prefixes = rules.flatMap((rule) => {
+        if (rule?.enabled !== true || rule.condition?.type !== "Indefinite") return [];
+        if (rule.prefix === undefined) return [""];
+        return typeof rule.prefix === "string" ? [rule.prefix] : [];
+      });
+      for (const object of objects) {
+        const key = objectKey(object.url, target.publicBase);
+        if (key !== `${object.bucket}/${object.storagePath}` || !prefixes.some((prefix) => key.startsWith(prefix))) {
+          throw new Error(`publisher R2 object lacks enabled indefinite retention: ${object.key}`);
+        }
+      }
+    },
     async list(bucket) {
       const prefix = `${bucket}/`;
       const paths: string[] = [];

@@ -45,6 +45,9 @@ import {
   webpObjectKey,
 } from "../lib/word-image-encode";
 
+import { japanReleaseForMediaPath } from "../lib/storage/japan-release-media";
+import { isChubu01MediaPath } from "../lib/storage/chubu01-media";
+
 const BUCKET = "word-images";
 import { listPublicObjects, putPublicObject } from "../lib/storage/public-writer";
 const BACKUP_DIR = "/tmp/word-images-png-backup";
@@ -164,6 +167,11 @@ async function main() {
   const worst: { id: string; ratio: number; from: number; to: number }[] = [];
 
   for (const job of jobs) {
+    if (!localArg && (isChubu01MediaPath(job.key) || japanReleaseForMediaPath(job.key))) {
+      console.log(`  [${job.id}] protected Chubu 01 image, skip`);
+      skipped++;
+      continue;
+    }
     const target = webpObjectKey(job.key);
     if (existing.has(target)) {
       skipped++;

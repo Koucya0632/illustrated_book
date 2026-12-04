@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import test from "node:test";
+import { verifyChubu01RetentionScope } from "../lib/catalogue/publish/r2-storage";
 import { liveStoragePort, storageTarget } from "../lib/catalogue/publish/storage";
 
 const environment = {
@@ -87,4 +88,79 @@ test("atomic create request and full direct/public verification with a real loop
   assert.equal(sinkHits, 0);
   assert.ok((await fetchOriginal(`${localhost}/${key}`, { redirect: "follow" })).ok);
   assert.equal(sinkHits, 1);
+});
+
+test("retention checks every normalized key against live Cloudflare lock rules", async (t) => {
+  const storage = liveStoragePort({ ...environment, R2_PUBLISHER_LOCK_READ_TOKEN: "lock-reader-fixture" });
+  const file = {
+    key: "word-images|fixture/cover.webp",
+    bucket: "word-images" as const,
+    storagePath: "fixture/cover.webp",
+    url: "https://assets.fixture.test/word-images/fixture/cover.webp",
+    localFile: "fixture.webp", bytes: 4, contentSha256: "", mimeType: "image/webp",
+    existedBefore: false, uploadedByRun: false, uploadIntent: false, verified: false,
+  };
+  let status = 200;
+  let result: unknown = { rules: [{ enabled: true, prefix: "word-images/fixture/", condition: { type: "Indefinite" } }] };
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, `https://api.cloudflare.com/client/v4/accounts/${environment.R2_ACCOUNT_ID}/r2/buckets/${environment.R2_BUCKET}/lock`);
+    assert.equal(new Headers(init.headers).get("Authorization"), "Bearer lock-reader-fixture");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    return Response.json({ success: status === 200, result }, { status });
+  });
+  await storage.assertRetention!([file]);
+  await assert.rejects(storage.assertRetention!([{ ...file, storagePath: "unprotected/cover.webp" }]), /lacks enabled indefinite retention/);
+  await assert.rejects(storage.assertRetention!([{ ...file, url: "https://other.fixture.test/word-images/fixture/cover.webp" }]), /differs from its target/);
+  for (const rule of [
+    { enabled: false, condition: { type: "Indefinite" } },
+    { enabled: true, condition: { type: "Date" } },
+    { enabled: true, condition: { type: "Age" } },
+    { enabled: true, prefix: null, condition: { type: "Indefinite" } },
+  ]) {
+    result = { rules: [rule] };
+    await assert.rejects(storage.assertRetention!([file]), /lacks enabled indefinite retention/);
+  }
+  result = [];
+  await assert.rejects(storage.assertRetention!([file]), /could not verify/);
+  status = 403;
+  await assert.rejects(storage.assertRetention!([file]), /HTTP 403/);
+  await assert.rejects(liveStoragePort(environment).assertRetention!([file]), /requires an R2 lock configuration read token/);
+});
+
+test("Chubu 01 verifies both exact prefixes and detects a wider effect on catalogue maintenance", async (t) => {
+  const env = { ...environment, R2_PUBLISHER_LOCK_READ_TOKEN: "lock-reader-fixture" };
+  const images = "word-images/japan/travel-chubu-01/";
+  const audio = "word-audio/japan/travel-chubu-01/";
+  const lock = (prefix?: string, type = "Indefinite", enabled = true) => ({
+    enabled, prefix, condition: { type },
+  });
+  let rules: unknown[] = [lock(images), lock(audio), lock("word-images/japan/travel-chubu-02/")];
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    calls++;
+    assert.equal(url, `https://api.cloudflare.com/client/v4/accounts/${environment.R2_ACCOUNT_ID}/r2/buckets/${environment.R2_BUCKET}/lock`);
+    assert.equal(init.method ?? "GET", "GET");
+    assert.equal(init.redirect, "error");
+    return Response.json({ success: true, result: { rules } });
+  });
+  assert.deepEqual(await verifyChubu01RetentionScope(env), {
+    bucket: environment.R2_BUCKET, publicBase: environment.NEXT_PUBLIC_ASSET_BASE_URL,
+    verifiedPrefixes: [images, audio],
+  });
+  for (const rule of [lock(), lock(""), lock("word-images/"), lock(audio.slice(0, -1), "Age")]) {
+    rules = [lock(images), lock(audio), rule];
+    await assert.rejects(verifyChubu01RetentionScope(env), /extends outside the dedicated/);
+  }
+  for (const rule of [lock(audio, "Date"), lock(audio, "Indefinite", false), lock(`${audio}examples/`)]) {
+    rules = [lock(images), rule];
+    await assert.rejects(verifyChubu01RetentionScope(env), /missing an enabled indefinite lock for word-audio/);
+  }
+  rules = [lock(images), lock(audio), lock(undefined, "Indefinite", false)];
+  await verifyChubu01RetentionScope(env);
+  rules = [lock(images), lock(audio), { enabled: true, prefix: null, condition: { type: "Indefinite" } }];
+  await assert.rejects(verifyChubu01RetentionScope(env), /could not verify the scope/);
+  const beforeMissingToken = calls;
+  await assert.rejects(verifyChubu01RetentionScope(environment), /requires an R2 lock configuration read token/);
+  assert.equal(calls, beforeMissingToken);
 });

@@ -10,7 +10,8 @@
 // state is read once per sync and reused, since nothing here can publish a
 // guarded word.
 
-import { isHeldCatalogueScope } from "./release-hold";
+import { JAPAN_TRAVEL_WORD_IDS } from "./japan-releases";
+import { CHUBU01_HELD_WORD_IDS, isHeldCatalogueScope } from "./release-hold";
 import type { Category, Word } from "@/types";
 import { applyMainWordCorrections } from "../main-word-corrections";
 import {
@@ -209,7 +210,7 @@ export function createCatalogueSync(
     async syncWordImages(): Promise<string[]> {
       const state = await readGuardState();
       const seeded = catalogue.words.filter(
-        (w) => w.imageUrl && (!isGuardedWord(w) || state.get(w.category) === true),
+        (w) => w.imageUrl && !CHUBU01_HELD_WORD_IDS.has(w.id) && !JAPAN_TRAVEL_WORD_IDS.has(w.id) && (!isGuardedWord(w) || state.get(w.category) === true),
       );
       const updated = (await sql`
         UPDATE words w
@@ -243,7 +244,7 @@ export function createCatalogueSync(
       const published = (await sql`
         SELECT id FROM words WHERE status = 'published' AND deleted_at IS NULL
       `) as { id: string }[];
-      const scoped = new Set(published.map(({ id }) => id));
+      const scoped = new Set(published.map(({ id }) => id).filter(id => !CHUBU01_HELD_WORD_IDS.has(id) && !JAPAN_TRAVEL_WORD_IDS.has(id)));
       for (const id of unpublishedGuardedWordIds(await readGuardState())) scoped.delete(id);
 
       const corrected = await applyMainWordCorrections(sql, scoped);
@@ -287,7 +288,7 @@ export async function readCatalogueGaps(sql: Sql): Promise<CatalogueGaps> {
   }
   const held = unpublishedGuardedWordIds(state);
   return {
-    unregistered: unregisteredIds(published.map(({ id }) => id).filter((id) => !held.has(id))),
+    unregistered: unregisteredIds(published.map(({ id }) => id).filter((id) => !held.has(id) && !CHUBU01_HELD_WORD_IDS.has(id) && !JAPAN_TRAVEL_WORD_IDS.has(id))),
     guardedTopics: [...topics].map(([category, missing]) => ({
       category,
       open: state.get(category) === true,

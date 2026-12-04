@@ -1100,6 +1100,7 @@ export default function StudyClient() {
               <PronunciationButton
                 text={current.card.back}
                 audioUrls={allWords.find((w) => w.id === current.word.id)?.audioUrls}
+                language={choiceLanguage}
                 size="lg"
               />
               <div className="min-w-0">

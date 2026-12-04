@@ -38,6 +38,16 @@ import {
   type ExampleSentenceRow,
 } from "../lib/audio-generation";
 
+import {
+  CHUBU01,
+  isChubu01MediaPath,
+  chubu01AudioPath,
+  isChubu01ImageUrl,
+  selectCatalogueAudioMaintenance,
+} from "../lib/storage/chubu01-media";
+import { japanReleaseForImageUrl, japanReleaseForMediaPath, japanReleaseMediaPath, type JapanMediaRelease } from "../lib/storage/japan-release-media";
+import { writeProtectedJapanMediaVersion } from "../lib/catalogue/publish/chubu01-maintenance";
+
 const BUCKET = "word-audio";
 import { putPublicObject } from "../lib/storage/public-writer";
 import { publicObjectUrl } from "../lib/storage/public-objects";
@@ -131,7 +141,7 @@ interface Clients {
  */
 async function generateExampleClips(
   jobs: ExampleAudioJob[],
-  ctx: Clients & { sql: ReturnType<typeof postgres> },
+  ctx: Clients & { sql: ReturnType<typeof postgres>; protectedReleases: ReadonlyMap<string, JapanMediaRelease | typeof CHUBU01> },
 ): Promise<Array<{ key: string; reason: string }>> {
   const failures: Array<{ key: string; reason: string }> = [];
   let ok = 0;
@@ -140,16 +150,11 @@ async function generateExampleClips(
     try {
       const mp3 = await synthesize(ctx.apiKey, job.locale, job.text);
       const artifact = buildExampleAudioArtifact(job, mp3);
-      const path = artifact.storagePath;
-      try {
-        await putPublicObject(BUCKET, path, mp3, {
-          contentType: "audio/mpeg",
-          upsert: true,
-        });
-      } catch (e) {
-        throw new Error(`upload: ${e instanceof Error ? e.message : String(e)}`);
-      }
-      const url = publicObjectUrl(BUCKET, path);
+      const release = ctx.protectedReleases.get(job.wordId);
+      const owner = String(job.exampleId);
+      const path = release === CHUBU01 ? chubu01AudioPath("example", owner, job.locale, artifact.sha256)
+        : release ? japanReleaseMediaPath(release, "example", owner, artifact.sha256) : artifact.storagePath;
+      const url = await uploadAudioVersion(path, mp3, Boolean(release));
       await ctx.sql`
         INSERT INTO word_example_media (example_id, locale, url, storage_path, mime_type, model)
         VALUES (${job.exampleId}, ${job.locale}, ${url}, ${path}, 'audio/mpeg', ${MODEL})
@@ -170,6 +175,16 @@ async function generateExampleClips(
   return failures;
 }
 
+async function uploadAudioVersion(path: string, mp3: Buffer, protectedWord: boolean): Promise<string> {
+  try {
+    if (protectedWord) return await writeProtectedJapanMediaVersion(BUCKET, path, mp3, "audio/mpeg");
+    await putPublicObject(BUCKET, path, mp3, { contentType: "audio/mpeg", upsert: true });
+    return publicObjectUrl(BUCKET, path);
+  } catch (error) {
+    throw new Error(`upload: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 async function main() {
   const options = parseAudioGenerationOptions(process.argv.slice(2));
 
@@ -178,8 +193,8 @@ async function main() {
 
   try {
     // Build the full job list: en-US + en-GB headwords, plus ja-JP terms.
-    const words = await sql<{ id: string; word: string }[]>`
-      SELECT id, word FROM words
+    const words = await sql<{ id: string; word: string; image_url: string | null }[]>`
+      SELECT id, word, image_url FROM words
       WHERE deleted_at IS NULL AND status = 'published'
       ORDER BY id
     `;
@@ -192,7 +207,39 @@ async function main() {
       ORDER BY t.word_id
     `;
 
+    const protectedReleases = new Map<string, JapanMediaRelease | typeof CHUBU01>();
+    const markProtected = (id: string, release: JapanMediaRelease | typeof CHUBU01 | null) => {
+      if (!release) return;
+      const current = protectedReleases.get(id);
+      if (current && current !== release) throw new Error(`conflicting Japan media releases for ${id}`);
+      protectedReleases.set(id, release);
+    };
+    for (const { id, image_url } of words) {
+      markProtected(id, isChubu01ImageUrl(image_url) ? CHUBU01 : japanReleaseForImageUrl(image_url));
+    }
+    const fromAudio = (storagePath: string) =>
+      isChubu01MediaPath(storagePath) ? CHUBU01 : japanReleaseForMediaPath(storagePath);
+    const headwords = await sql<{ word_id: string; storage_path: string }[]>`
+      SELECT DISTINCT word_id, storage_path FROM word_media
+      WHERE kind = 'audio' AND storage_path LIKE 'japan/%'
+    `;
+    for (const { word_id, storage_path } of headwords) markProtected(word_id, fromAudio(storage_path));
+
+    const [{ exists: mediaTableExists }] = await sql<{ exists: boolean }[]>`
+      SELECT to_regclass('public.word_example_media') IS NOT NULL AS exists
+    `;
+    if (mediaTableExists) {
+      const examples = await sql<{ word_id: string; storage_path: string }[]>`
+        SELECT DISTINCT e.word_id, m.storage_path FROM word_example_media m
+        JOIN word_examples e ON e.id = m.example_id
+        WHERE m.storage_path LIKE 'japan/%'
+      `;
+      for (const { word_id, storage_path } of examples) markProtected(word_id, fromAudio(storage_path));
+    }
+    const protectedWordIds = new Set(protectedReleases.keys());
+
     const allJobs = buildAudioJobs(words, jaTerms);
+    const maintenanceJobs = selectCatalogueAudioMaintenance(allJobs, protectedWordIds, options.wordId);
 
     // Idempotency: drop jobs that already have a word_media audio row.
     let existing = new Set<string>();
@@ -204,7 +251,7 @@ async function main() {
       existing = new Set(have.map((r) => `${r.word_id}|${r.locale}`));
     }
 
-    const jobs = selectAudioJobs(allJobs, existing, options);
+    const jobs = selectAudioJobs(maintenanceJobs, existing, options);
     assertAudioSelection(allJobs, jobs, options);
     console.log(
       `[generate-audio] ${jobs.length} clips to generate${options.refresh ? " (refresh)" : ""}`,
@@ -250,16 +297,10 @@ async function main() {
       try {
         const mp3 = await synthesize(apiKey, job.locale, job.text);
         const artifact = buildAudioArtifact(job, mp3);
-        const path = artifact.storagePath;
-        try {
-          await putPublicObject(BUCKET, path, mp3, {
-            contentType: "audio/mpeg",
-            upsert: true,
-          });
-        } catch (e) {
-          throw new Error(`upload: ${e instanceof Error ? e.message : String(e)}`);
-        }
-        const url = publicObjectUrl(BUCKET, path);
+        const release = protectedReleases.get(job.wordId);
+        const path = release === CHUBU01 ? chubu01AudioPath("headword", job.wordId, job.locale, artifact.sha256)
+          : release ? japanReleaseMediaPath(release, "headword", job.wordId, artifact.sha256) : artifact.storagePath;
+        const url = await uploadAudioVersion(path, mp3, Boolean(release));
         const generatedAt = new Date().toISOString();
         const metadata = {
           sourceText: job.text,
@@ -331,9 +372,6 @@ async function main() {
     // most useful *before* that: a --dry-run is how you see the plan (and the
     // TTS bill) before deciding to deploy at all. Missing table = nothing is
     // recorded yet, which is the honest answer rather than a crash.
-    const [{ exists: mediaTableExists }] = await sql<{ exists: boolean }[]>`
-      SELECT to_regclass('public.word_example_media') IS NOT NULL AS exists
-    `;
     let existingExamples = new Set<string>();
     if (!mediaTableExists) {
       console.log(
@@ -350,7 +388,8 @@ async function main() {
         "word_example_media is missing — run the migration (deploy) before generating example clips",
       );
     }
-    const exampleJobs = selectExampleAudioJobs(allExampleJobs, existingExamples, options);
+    const maintenanceExamples = selectCatalogueAudioMaintenance(allExampleJobs, protectedWordIds, options.wordId);
+    const exampleJobs = selectExampleAudioJobs(maintenanceExamples, existingExamples, options);
     console.log(
       `[generate-audio] ${exampleJobs.length} example clips to generate` +
         `${options.refresh ? " (refresh)" : ""}`,
@@ -364,7 +403,7 @@ async function main() {
       return;
     } else if (exampleJobs.length > 0) {
       failures.push(
-        ...(await generateExampleClips(exampleJobs, { ...(await ensureClients()), sql })),
+        ...(await generateExampleClips(exampleJobs, { ...(await ensureClients()), sql, protectedReleases })),
       );
     }
 

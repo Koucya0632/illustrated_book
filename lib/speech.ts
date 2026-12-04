@@ -1,6 +1,6 @@
 "use client";
 
-export function speak(text: string, lang = "en-US", rate = 0.95) {
+function synthesize(text: string, lang: string, rate: number) {
   if (typeof window === "undefined") return;
   const synth = window.speechSynthesis;
   if (!synth) return;
@@ -17,6 +17,12 @@ export function speak(text: string, lang = "en-US", rate = 0.95) {
   synth.speak(utter);
 }
 
+export function speak(text: string, lang = "en-US", rate = 0.95) {
+  if (typeof window === "undefined") return;
+  stopCurrentClip();
+  synthesize(text, lang, rate);
+}
+
 export function speechSupported(): boolean {
   return typeof window !== "undefined" && "speechSynthesis" in window;
 }
@@ -25,6 +31,12 @@ export function speechSupported(): boolean {
 // can stop the previous one instead of overlapping.
 let currentAudio: HTMLAudioElement | null = null;
 
+function stopCurrentClip() {
+  const previousAudio = currentAudio;
+  currentAudio = null;
+  previousAudio?.pause();
+}
+
 /**
  * Play a pre-generated pronunciation clip (Chirp 3 HD, served from our CDN),
  * falling back to on-device speech synthesis when no URL is available or the
@@ -32,14 +44,12 @@ let currentAudio: HTMLAudioElement | null = null;
  */
 export function playClip(url: string | undefined, fallbackText: string, lang = "en-US", rate = 0.95) {
   if (typeof window === "undefined") return;
+  stopCurrentClip();
   if (!url) {
-    speak(fallbackText, lang, rate);
+    synthesize(fallbackText, lang, rate);
     return;
   }
-  // Stop any in-flight speech or clip first.
   window.speechSynthesis?.cancel();
-  if (currentAudio) currentAudio.pause();
-
   const audio = new Audio(url);
   currentAudio = audio;
   // Fall back to synthesis on a network/decode error or a rejected play()
@@ -47,9 +57,10 @@ export function playClip(url: string | undefined, fallbackText: string, lang = "
   // error paths don't both fire.
   let fellBack = false;
   const fallback = () => {
-    if (fellBack) return;
+    if (fellBack || currentAudio !== audio) return;
     fellBack = true;
-    speak(fallbackText, lang, rate);
+    stopCurrentClip();
+    synthesize(fallbackText, lang, rate);
   };
   audio.addEventListener("error", fallback);
   audio.play().catch(fallback);

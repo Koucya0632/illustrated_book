@@ -32,6 +32,8 @@ export interface StorageObjectPlan {
 
 /** What the publisher needs from object storage. */
 export type StoragePort = {
+  /** Verify provider retention on every planned key before R2 publication. */
+  assertRetention?: (objects: readonly StorageObjectPlan[]) => Promise<void>;
   /** Every object path in a bucket. */
   list(bucket: ReleaseBucket): Promise<string[]>;
   /** Create an object that must not exist yet; returns its public URL. */
@@ -67,10 +69,23 @@ export function storageTarget(env: NodeJS.ProcessEnv = process.env) {
   return { ...identity, fingerprint: sha256(JSON.stringify(identity)).slice(0, 12) };
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-export function buildStorageObjects(plan: PublishPlan, exampleIds: Record<string, string>): StorageObjectPlan[] {
+type PlannedArtifact = Pick<StorageObjectPlan, "bucket" | "storagePath" | "localFile" | "bytes" | "contentSha256" | "mimeType">;
+
+export type PlannedEntryMedia = {
+  image: PlannedArtifact;
+  headwordAudio: PlannedArtifact[];
+  examples: { ownerKey: string; audio: PlannedArtifact[] }[];
+};
+
+/** Resolve content-addressed objects after the database has allocated example IDs. */
+export function resolveStorageObjects(
+  entries: readonly PlannedEntryMedia[],
+  categoryImages: readonly PlannedArtifact[],
+  exampleIds: Record<string, string>,
+  expectedCount: number,
+): StorageObjectPlan[] {
   const objects: StorageObjectPlan[] = [];
-  const add = (artifact: any, concretePath: string) => {
+  const add = (artifact: PlannedArtifact, concretePath: string) => {
     objects.push({
       key: `${artifact.bucket}|${concretePath}`,
       bucket: artifact.bucket,
@@ -86,8 +101,8 @@ export function buildStorageObjects(plan: PublishPlan, exampleIds: Record<string
       verified: false,
     });
   };
-  add(plan.category.image, plan.category.image.storagePath);
-  for (const item of plan.entries) {
+  for (const image of categoryImages) add(image, image.storagePath);
+  for (const item of entries) {
     add(item.image, item.image.storagePath);
     for (const audio of item.headwordAudio) add(audio, audio.storagePath);
     for (const example of item.examples) {
@@ -98,15 +113,18 @@ export function buildStorageObjects(plan: PublishPlan, exampleIds: Record<string
       }
     }
   }
-  if (objects.length !== plan.summary.storageObjects ||
-      new Set(objects.map(({ key }) => key)).size !== plan.summary.storageObjects) {
+  if (objects.length !== expectedCount || new Set(objects.map(({ key }) => key)).size !== expectedCount) {
     throw new Error("resolved Storage object plan is incomplete or duplicated");
   }
   return objects;
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
-export async function verifyRemoteObject(storage: StoragePort, object: StorageObjectPlan) {
+export function buildStorageObjects(plan: PublishPlan, exampleIds: Record<string, string>): StorageObjectPlan[] {
+  return resolveStorageObjects(plan.entries, plan.category ? [plan.category.image] : [],
+    exampleIds, plan.summary.storageObjects);
+}
+
+export async function verifyRemoteObject(storage: Pick<StoragePort, "fetch">, object: StorageObjectPlan) {
   const response = await storage.fetch(object.url);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`${object.key}: remote HTTP ${response.status}`);
@@ -120,10 +138,16 @@ export async function verifyRemoteObject(storage: StoragePort, object: StorageOb
   }
 }
 
-export async function verifyAllRemoteObjects(storage: StoragePort, objects: StorageObjectPlan[]) {
+export async function verifyAllRemoteObjects(storage: Pick<StoragePort, "fetch">, objects: StorageObjectPlan[]) {
   for (let index = 0; index < objects.length; index += 20) {
     await Promise.all(objects.slice(index, index + 20).map((object) => verifyRemoteObject(storage, object)));
   }
+}
+
+export function isStorageCreateConflict(error: unknown): boolean {
+  const response = error as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
+  const status = response?.$metadata?.httpStatusCode;
+  return status === 412 || (status === 409 && response?.name === "ObjectLockedByBucketPolicy");
 }
 
 /** Upload every planned object that is absent, journaling intent before each
@@ -174,10 +198,9 @@ export async function stageStorage(
         await verifyRemoteObject(storage, object);
       } catch (error) {
         // A concurrent or earlier interrupted create can win after listing.
-        // A 412 is safe to reconcile only by reading the complete object; its
-        // ownership is unknown and must never be treated as ours to delete.
-        const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata?.httpStatusCode;
-        if (status !== 412) throw error;
+        // R2 evaluates bucket retention before the create-only precondition.
+        // Reconcile only these specific responses by reading the complete object.
+        if (!isStorageCreateConflict(error)) throw error;
         await verifyRemoteObject(storage, object);
         object.existedBefore = true;
         object.uploadedByRun = false;

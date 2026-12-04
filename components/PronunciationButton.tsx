@@ -45,11 +45,11 @@ export default function PronunciationButton({
     const url = audioUrls?.[lang];
     // A clip plays regardless of speechSynthesis support; only block when we'd
     // have to fall back to synthesis and the browser can't do it.
+    playClip(url, text, lang);
     if (!url && !supported) {
       alert("這個瀏覽器不支援發音功能，請使用 Chrome 或 Safari。");
       return;
     }
-    playClip(url, text, lang);
     setActive(true);
     setTimeout(() => setActive(false), 800);
     if (wordId) track({ type: "pronounce", wordId });

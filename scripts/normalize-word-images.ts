@@ -28,6 +28,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { WORD_IMAGE_CONTENT_TYPE, WORD_IMAGE_QUALITY } from "../lib/word-image-encode";
 
+import { japanReleaseForMediaPath } from "../lib/storage/japan-release-media";
+import { isChubu01MediaPath } from "../lib/storage/chubu01-media";
+
 const BUCKET = "word-images";
 import { putPublicObject } from "../lib/storage/public-writer";
 const MARGIN_PERCENT = 0.25;
@@ -126,6 +129,11 @@ async function main() {
       continue;
     }
     const key = m[1];
+    if ((isChubu01MediaPath(key) || japanReleaseForMediaPath(key))) {
+      console.log(`  [${row.id}] protected Chubu 01 image, skip`);
+      skipped++;
+      continue;
+    }
     try {
       const res = await fetch(url);
       if (!res.ok) {

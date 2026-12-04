@@ -7,6 +7,10 @@ import { findRelease, releaseWordIds } from "../releases";
 import type { ReleaseEntry } from "../series";
 import { publishDescriptor } from "./descriptor";
 import { digest, sha256, verifyPreparedPlan, type PublishPlan } from "./plan";
+import { CHUBU01 } from "../../storage/chubu01-media";
+import { loadChubu01Publication } from "./chubu01-publication";
+import { isJapanTravelRelease, JAPAN_TRAVEL_WORD_IDS } from "../japan-releases";
+import { loadJapanPublication } from "./japan-publication";
 
 const CODE_ROOT = path.resolve(__dirname, "../../..");
 
@@ -41,7 +45,7 @@ function assertIdentities(
   const remaining = new Map(trusted.map((word) => [word.id, digest(identity(word))]));
   for (const entry of plan.entries) {
     const word = entry?.word;
-    if (typeof word?.id !== "string" || remaining.get(word.id) !== digest(identity(word))) {
+    if (typeof word?.id !== "string" || JAPAN_TRAVEL_WORD_IDS.has(word.id) || remaining.get(word.id) !== digest(identity(word))) {
       refuse("word identity differs from the catalogue source");
     }
     remaining.delete(word.id);
@@ -89,6 +93,13 @@ function freezeJson(value: unknown) {
 }
 
 export function loadSharedPlan(planFile: string, root: string, expectedRelease?: string) {
+  if (expectedRelease === CHUBU01 || (expectedRelease && isJapanTravelRelease(expectedRelease))) {
+    const admission = expectedRelease === CHUBU01 ? loadChubu01Publication(planFile, root, CODE_ROOT)
+      : loadJapanPublication(planFile, root, CODE_ROOT, expectedRelease);
+    freezeJson(admission.plan);
+    verifiedPlans.add(admission.plan);
+    return admission;
+  }
   const bytes = fs.readFileSync(planFile);
   const plan: PublishPlan = JSON.parse(bytes.toString("utf8"));
   const descriptor = assertSharedPublication(plan, expectedRelease);

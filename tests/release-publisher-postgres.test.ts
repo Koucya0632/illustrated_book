@@ -188,6 +188,23 @@ test("shared publisher against real PostgreSQL", { skip: !databaseUrl || !hasFfm
     assert.equal(await words(), 0);
     assert.equal(objects.size, 5);
 
+    // The transaction must roll back if the last retention check loses coverage.
+    state.failAfterPuts = Infinity;
+    let retentionChecks = 0;
+    const changedRetentionStorage = {
+      ...storage,
+      async assertRetention() {
+        if (++retentionChecks === 3) throw new Error("simulated R2 retention lost inside transaction");
+      },
+    };
+    await assert.rejects(
+      publishRelease(planFile, { mode: "apply", ...confirmed, resume: manifestFile },
+        { ...deps, storage: changedRetentionStorage }),
+      /simulated R2 retention lost inside transaction/,
+    );
+    assert.equal(await words(), 0);
+    assert.equal(retentionChecks, 3);
+
     // A fresh apply must resume the unfinished journal instead.
     state.failAfterPuts = Infinity;
     await assert.rejects(publishRelease(planFile, { mode: "apply", ...confirmed }, deps), /unfinished publication exists/);

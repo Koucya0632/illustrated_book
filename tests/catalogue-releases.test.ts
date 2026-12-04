@@ -17,6 +17,7 @@ import {
   TOPIC_GATE_PLAN,
   unpublishedGuardedWordIds,
 } from "../lib/catalogue/releases";
+import { CHUBU01_HELD_WORD_IDS } from "../lib/catalogue/release-hold";
 import { candidateEntries, seriesFromCandidate } from "../lib/catalogue/series";
 import { createCatalogueSync } from "../lib/catalogue/sync";
 import { categories, getCategory, publicFallbackCategories } from "../lib/categories";
@@ -201,4 +202,25 @@ test("routine seeding never writes a guarded word, topic or image before publica
     const guardReads = calls.filter(({ query }) => query.startsWith("SELECT id, category FROM words"));
     assert.equal(guardReads.length, 1, "the guard state is read once per sync");
   }
+});
+
+test("routine deploys defer all Chubu 01 IDs even in a previously opened topic", async () => {
+  const restaurant = GUARDED_SERIES.find(series => series.category === "restaurant")!;
+  const { sql, calls } = fakeSql(restaurant.ids.map(id => ({ id, category: "restaurant" })));
+  const source = words.find(word => word.category === "kitchen" && word.imageUrl)!;
+  const chubu = [...CHUBU01_HELD_WORD_IDS].map(id => ({ ...source, id, category: "restaurant" }));
+  assert.equal(chubu.length, 23);
+  for (const word of chubu) {
+    assert.ok(isGuardedWord({ id: word.id, category: "kitchen" }), word.id);
+    assert.equal(getWord(word.id), undefined, word.id);
+  }
+
+  const sync = createCatalogueSync(sql, { categories, words: [source, ...chubu] }, silent);
+  const { seeded, deferred } = await sync.seedMissingWords();
+  await sync.syncWordImages();
+
+  assert.deepEqual(seeded, [source.id]);
+  assert.deepEqual(new Set(deferred), CHUBU01_HELD_WORD_IDS);
+  const imageWrites = calls.find(call => call.query.startsWith("UPDATE words w SET image_url"));
+  assert.deepEqual(imageWrites?.values[0], [source.id]);
 });

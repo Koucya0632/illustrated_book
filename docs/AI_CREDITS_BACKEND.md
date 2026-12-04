@@ -172,7 +172,7 @@ CREDITS_STORE_PROCESSING_ENABLED 與 CREDITS_PURCHASE_ENABLED 分開；停止新
 
 正式 migration、排程、cohort 移轉、商店商品／售價、Sandbox／TestFlight 實際付款、真機 UI 驗收及遠端 CI 尚未完成。效期、舊會員與已使用退款支援仍待產品規則定稿。正式開關保持關閉。
 
-完整開關、驗收及回退步驟見[上線準備](../../docs/AI_CREDITS_ROLLOUT.md)。
+完整開關與暫停步驟見本文最後的[營運手冊](#營運手冊)。
 
 
 
@@ -397,3 +397,66 @@ SELECT date_trunc('day', created_at) AS day,
 - 月贈：切換當月仍為 1,000，下個月起 500（`policy_version` `credits-2026-11-trial`）。
 
 切換前須先以 `npm run migrate` 套用 `credit_lots_source_check` 的新來源。決策紀錄見主 repo 的 `docs/adr/0001-free-accounts-get-trial-points-only.md` 與 `docs/AI_CREDITS_PRODUCT_DECISIONS.md`。
+
+## 營運手冊
+
+2026-12-04 從母 repo 的 `docs/AI_CREDITS_ROLLOUT.md` 原樣搬來（原檔已刪，驗收紀錄用 `git show 1b8fac93:docs/AI_CREDITS_ROLLOUT.md` 在母 repo 讀）。內容是 2026-10 的狀況：正式站 2026-11-20 起改跑 Cloud Run，環境變數設在 Cloud Run 服務上，排程所在位置也要先確認再照做。
+
+### 環境與開關
+
+部署使用同一已驗證程式，更新六個開關：MODE=live、READ／REPLACE_LEGACY／MONTHLY／CHECK_IN=true、PRO_NEW_PURCHASE_ENABLED=false。環境 production、審查 sandbox 隔離及已付款處理維持原設定。四條受保護 worker HTTP 均為 200；五個 cron 皆 active，最近排程紀錄 succeeded。cron 的成功代表排程執行，閒置條件式派送可能沒有發出 HTTP；實際路由另有驗收。
+
+| 設定 | 用途 |
+| --- | --- |
+| AI_CREDITS_ENVIRONMENT | 明填 sandbox 或 production；客戶端不能選 |
+| AI_CREDITS_MODE | live 接受新制功能，off 暫停新工作 |
+| AI_CREDITS_READ_ENABLED | 暫停時查錢包、帳本、結果及恢復已接受工作 |
+| AI_CREDITS_REPLACE_LEGACY_ENABLED | 自動切換有效永久帳號，包含仍有效的 Pro；預設 false |
+| AI_CREDITS_OPERATIONS_ENABLED | 新報價／工作入口；同時需要 worker 與 CRON_SECRET |
+| AI_CREDITS_WORKER_ENABLED | 辨識恢復、補充及照片清理 |
+| AI_CREDITS_MONTHLY_ENABLED | 自動當月 1,000 免費額度 |
+| AI_CREDITS_CHECK_IN_ENABLED | 每日簽到；取得點數永久保留 |
+| CREDITS_STORE_PROCESSING_ENABLED | 已付款驗證與退款通知，售點後持續開啟 |
+| CREDITS_PURCHASE_ENABLED | 顯示點數購買；關閉不停止處理已付款交易 |
+| PRO_NEW_PURCHASE_ENABLED | 預設 false，既有 Pro 處理獨立保留 |
+
+舊 AI_CREDITS_MONTHLY_EXPIRY／AI_CREDITS_CHECK_IN_EXPIRY_DAYS 已不影響政策。月贈固定月末重置、簽到固定永久；不要用舊環境值改公開承諾。
+
+### 持久工作與排程
+
+以下 GET 路徑都需 Authorization: Bearer CRON_SECRET。正式與獨立測試環境均已配置五個 Supabase 排程，secret 置於 Vault；正式公開切換已開啟。
+
+| 路徑 | 工作 |
+| --- | --- |
+| /api/cron/credit-monthly | 每批最多 100 個符合資格帳號，自動切換及更新月贈，可安全重試 |
+| /api/cron/ai-operations | 每次取得／恢復一筆辨識 |
+| /api/cron/ai-fulfillments | 每次取得／恢復一筆補充 |
+| /api/cron/ai-image-cleanup | 清理沒有卡片或進行中任務的逾期上傳 |
+| /api/cron/credit-store-notifications | 重試通知入帳及退款 |
+
+月贈排程須按帳號數量配置足夠批次並觀察 pending；即使排程延遲，錢包及交易會自動更新當月。離線跨月不累積過去月贈。
+
+路由上限 60 秒，provider 結果接收上限 40 秒，執行權 90 秒；辨識對帳截止 15 分鐘，補充截止 24 小時。部署前量測容量，確保工作在恢復期限內續跑。
+
+### 只讀帳本檢查
+
+工具：[audit-credits.ts](../scripts/audit-credits.ts)。操作者提供 DATABASE_URL；不自動載入環境檔，也不發點、到期、移轉或修復。
+
+在 tuji-web 執行：
+
+```sh
+npx tsx scripts/audit-credits.ts --environment sandbox
+npx tsx scripts/audit-credits.ts --environment production
+```
+
+同一只讀快照核對餘額與 ledger、版本、預留與來源分配、福利與 grant、商店 lot、補償。異常或檢查失敗退出碼為 1；mismatches 最多 100 筆，超量 truncated=true。不能取代 Apple 歷史補抓與客服結案。
+
+### 暫停及恢復
+
+1. CREDITS_PURCHASE_ENABLED=false 隱藏新購。
+2. AI_CREDITS_MODE=off，保留明確環境及 AI_CREDITS_READ_ENABLED=true。
+3. 保持 worker、商店處理及排程，使已接受工作能完成或釋放；暫停不發新月贈／不切換舊會員。
+4. 使用原操作識別碼恢復；不存在工作不能新增預留。
+5. 核對帳本、通知、執行權、釋放及补充結果；修復後內部驗收再恢復。
+
+回退不刪表、不直接改餘額、不把 200 格縮回 20 格。已有內容仍可閱讀。已使用退款保持新 AI 限制，人工結案工具已完成，須按精確退款事件、金額及理由處理。

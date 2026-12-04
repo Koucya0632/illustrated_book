@@ -1,4 +1,4 @@
-// Pins the 物見 membership gates (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §5)
+// Pins the 物見 membership gates (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §5)
 // and the retirement of the pre-credit 自製圖鑑 writes.
 //
 // THE RED LINE for the retired writes: upload, 識別, confirm and 補充 under

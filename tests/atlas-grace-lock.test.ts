@@ -1,4 +1,4 @@
-// Pins the over-cap lock after Pro ends (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md
+// Pins the over-cap lock after Pro ends (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md
 // §4, decided 2026-09-27: keep the most recent 20 automatically, lock the rest,
 // delete nothing). v2 only.
 //

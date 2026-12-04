@@ -1304,7 +1304,7 @@ const DDL = [
   `CREATE INDEX IF NOT EXISTS user_entitlement_events_created_idx
      ON user_entitlement_events(created_at DESC)`,
 
-  // ---- Three-tier membership (docs/MEMBERSHIP_SERVER_DESIGN.md) ----
+  // ---- Three-tier membership (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md) ----
   // Refunds must be told apart from natural expiry: both leave the
   // subscription row at tier 'free', but only natural expiry earns the
   // grace. Written by the purchase path; null on every row until then.
@@ -1925,7 +1925,7 @@ const DDL = [
   `CREATE INDEX IF NOT EXISTS events_type_created_idx
      ON events(type, created_at DESC)`,
 
-  // ---- 個人詞表 (docs/MEMBERSHIP_TIER_STATUS.md §6 1.1) ----
+  // ---- 個人詞表 (tuji@1b8fac93:docs/MEMBERSHIP_TIER_STATUS.md §6 1.1) ----
   // A member's named lists of official words, one learning language each. Only
   // the public dictionary (the same FK as user_favorites): 自製 and 物見 cards
   // live in other id namespaces and other tables. Position is the user's order,
@@ -1950,7 +1950,7 @@ const DDL = [
   `CREATE INDEX IF NOT EXISTS user_word_list_items_word_idx
      ON user_word_list_items(word_id)`,
 
-  // ---- 個人筆記 (docs/MEMBERSHIP_TIER_STATUS.md §6 1.2) ----
+  // ---- 個人筆記 (tuji@1b8fac93:docs/MEMBERSHIP_TIER_STATUS.md §6 1.2) ----
   // One note per person per official word, shared by both learning languages
   // (a word id is the same entry in either). Same FK as user_favorites.
   `CREATE TABLE IF NOT EXISTS user_word_notes (

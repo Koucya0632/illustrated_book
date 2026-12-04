@@ -2,8 +2,8 @@
 //
 // The person picks a catalogue category as the topic; Moira opens, takes up
 // what they answer, and shows a sentence they can copy with one part swapped.
-// See docs/ATLAS_AI_CONVERSATION_DESIGN.md (in the workspace root) for the
-// product rules this implements.
+// See tuji@1b8fac93:docs/ATLAS_AI_CONVERSATION_DESIGN.md (removed; `git show`
+// it in the tuji monorepo) for the product rules this implements.
 //
 // Every generation carries a client-made request id. Sending the same id again
 // never makes a second message or a second charge: it answers with what the

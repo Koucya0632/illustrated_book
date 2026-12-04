@@ -1,4 +1,4 @@
-// Pins the 個人筆記 rules (lib/word-notes/policy.ts, docs/MEMBERSHIP_TIER_STATUS.md §6 1.2).
+// Pins the 個人筆記 rules (lib/word-notes/policy.ts, tuji@1b8fac93:docs/MEMBERSHIP_TIER_STATUS.md §6 1.2).
 //
 // THE RED LINES:
 //   - Under v1 the feature does not exist.

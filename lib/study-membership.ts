@@ -1,4 +1,4 @@
-// The official-atlas study gate (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §3).
+// The official-atlas study gate (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §3).
 //
 // Under policy v2 a signed-in non-member may learn and review only the free
 // series below, and their 自製圖鑑 / saved 物見 cards stay out of the queue.

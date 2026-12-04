@@ -16,7 +16,7 @@ const PRO_PRODUCT_IDS = new Set([
   "app.tuji.pro.yearly",
 ]);
 
-/** 永久會員 — non-consumable (docs/MEMBERSHIP_SERVER_DESIGN.md §5). */
+/** 永久會員 — non-consumable (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §5). */
 export const LIFETIME_PRODUCT_ID = "app.tuji.lifetime";
 
 /** JWSTransactionDecodedPayload subset we rely on. */

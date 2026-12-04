@@ -1,4 +1,4 @@
-// The one limits table (docs/MEMBERSHIP_SERVER_DESIGN.md §4). Every gate reads
+// The one limits table (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §4). Every gate reads
 // limitsFor(tier, policy); nothing else states a number.
 //
 //              slots  ordinary/mo  precision/mo

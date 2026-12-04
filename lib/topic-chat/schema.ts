@@ -1,7 +1,7 @@
 import type postgres from "postgres";
 
 /**
- * 圖鑑主題對話's tables (docs/ATLAS_AI_CONVERSATION_DESIGN.md §9.3).
+ * 圖鑑主題對話's tables (tuji@1b8fac93:docs/ATLAS_AI_CONVERSATION_DESIGN.md §9.3).
  *
  * - `topic_chats` — one saved conversation. Its learning direction never
  *   changes; its topic does, and every change bumps `topic_version`, which is

@@ -212,7 +212,7 @@ export async function GET(req: Request) {
   // the rules and is tested by calling them.
   const reviewOnly = mode === "review";
   // What the user picked, then what this account may study
-  // (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §3; no-op under policy v1).
+  // (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §3; no-op under policy v1).
   const access = await getMembershipAccess(userId);
   // `?list=<id>`: study one 個人詞表. It replaces the theme selection — a list
   // is official words only, so 自製 and 物見 sources are off, and the words

@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+import postgres from "postgres";
+import sharp from "sharp";
+import registry from "../data/japan-travel-release-ids.json";
+import { newJapanTravelWordIds, previouslyPublishedJapanWordIds, type JapanTravelRelease } from "../lib/catalogue/japan-releases";
+import { isGuardedWord } from "../lib/catalogue/releases";
+import { snapshotJapanCategories, snapshotJapanDependencies } from "../lib/catalogue/publish/database";
+import { prepareJapanPublication } from "../lib/catalogue/publish/japan-publication";
+import { digest, sha256 } from "../lib/catalogue/publish/plan";
+import { databaseHostFingerprint, loadPlan, publishRelease, type ApplyManifest } from "../lib/catalogue/publish/publish";
+import { verifyJapanRetentionScope } from "../lib/catalogue/publish/r2-storage";
+import { FIXTURE_ASSET_BASE, memoryStorage } from "./helpers/release-fixture";
+import { CATALOGUE_TABLES, migrateDdlFor } from "./helpers/migrate-ddl";
+
+const codeRoot = path.resolve(new URL("..", import.meta.url).pathname);
+const releases = Object.keys(registry) as JapanTravelRelease[];
+const db = process.env.CREDIT_TEST_DATABASE_URL;
+
+function writeJson(file: string, value: unknown) {
+  fs.writeFileSync(file, JSON.stringify(value), { flag: "wx" });
+}
+
+async function reviewFixture(t: TestContext) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tuji-japan-review-"));
+  const finals = path.join(codeRoot, "data/japan-travel-releases");
+  const finalized = new Map<string, Buffer>();
+  const exists = fs.existsSync;
+  const realpath = fs.realpathSync;
+  const read = fs.readFileSync;
+  // Supply fixture content at the normal checkout-owned path without touching
+  // finalized release files, including when those files have been committed.
+  t.mock.method(fs, "existsSync", (file: fs.PathLike) =>
+    (typeof file === "string" && finalized.has(file)) || exists(file));
+  t.mock.method(fs, "realpathSync", (file: fs.PathLike, options?: Parameters<typeof realpath>[1]) =>
+    typeof file === "string" && finalized.has(file) ? file : realpath(file, options));
+  t.mock.method(fs, "readFileSync", (file: fs.PathOrFileDescriptor, options?: Parameters<typeof read>[1]) =>
+    typeof file === "string" && finalized.has(file) ? finalized.get(file)! : read(file, options));
+  const previousBase = process.env.NEXT_PUBLIC_ASSET_BASE_URL;
+  process.env.NEXT_PUBLIC_ASSET_BASE_URL = FIXTURE_ASSET_BASE;
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    if (previousBase === undefined) delete process.env.NEXT_PUBLIC_ASSET_BASE_URL;
+    else process.env.NEXT_PUBLIC_ASSET_BASE_URL = previousBase;
+  });
+  const pin = (file: string, bytes: Buffer | string) => {
+    fs.writeFileSync(path.join(root, file), bytes);
+    return { file, sha256: sha256(bytes) };
+  };
+  const evidence = [pin("review.txt", "Synthetic review fixture")];
+  const image = {
+    ...pin("image.webp", await sharp({ create: { width: 8, height: 8, channels: 3, background: "#123456" } }).webp().toBuffer()),
+    width: 8, height: 8, license: "Synthetic fixture", credit: null, rights: "approved",
+  };
+  const clip = pin("audio.mp3", "synthetic media for the publish transport fixture");
+  const audio = (sourceText: string) => ({ ...clip, sourceText, voice: "fixture", model: "fixture", listening: "pass" });
+  const gloss = { en: "item", ja: "もの", zh: "物品" };
+  const outdoorActivities = {
+    id: "outdoor-activities", name: "Outdoor Activities", nameZh: "戶外活動", nameJa: "アウトドア",
+    emoji: "⛰️", color: "green", description: "戶外活動", descriptionEn: "Outdoor activities",
+    descriptionJa: "アウトドア", image,
+  };
+  function finalize(release: JapanTravelRelease, includeOutdoor = false) {
+    const file = path.join(finals, `${release}.json`);
+    const entries = newJapanTravelWordIds(release).map((id, index) => {
+      const ja = `試験${id}`;
+      const examples = [0, 1].map(slot => {
+        const token = `${id}-${slot}`;
+        const ja = `語${token}を見る`;
+        const en = `See ${token}`;
+        return {
+          en, ja, zh: `看${token}`, cefrLevel: "B1", audio: audio(ja),
+          clickTranslations: {
+            en: { spans: [{ text: "See ", gloss }, { text: token, gloss }] },
+            ja: { spans: [{ text: `語${token}`, reading: "ご", gloss }, { text: "を見る", reading: "をみる", gloss }] },
+          },
+        };
+      });
+      return {
+        word: {
+          id, ja, en: `fixture ${id}`, zh: "測試", enDefinition: "Fixture", jaDefinition: "試験", zhExplanation: "測試",
+          category: includeOutdoor && index % 2 === 0 ? "outdoor-activities" : index % 2 === 0 ? "fixture-live" : "fixture-second",
+          partOfSpeech: "noun", ipa: null, cefrLevel: "A2", reading: "しけん", relatedWords: [],
+          readingSegments: [{ text: ja, ruby: "しけん" }],
+        },
+        image, audio: audio(ja), examples,
+      };
+    });
+    finalized.set(file, Buffer.from(JSON.stringify({ release, evidence, entries, ...(includeOutdoor ? { outdoorActivities } : {}) })));
+  }
+  const writePlan = (release: JapanTravelRelease, plan: unknown, suffix = "") => {
+    const file = path.join(root, `${release}${suffix}.json`);
+    writeJson(file, plan);
+    return file;
+  };
+  return { root, finalize, writePlan };
+}
+
+test("all 11 finalized batches use the same admission and exact retained R2 prefixes", async t => {
+  const fixture = await reviewFixture(t);
+  assert.equal(releases.length, 11);
+  assert.equal(new Set(Object.values(registry).flat()).size, 242);
+  const environment = { NODE_ENV: "test" as const, R2_ACCOUNT_ID: "a".repeat(32), R2_BUCKET: "fixture", NEXT_PUBLIC_ASSET_BASE_URL: FIXTURE_ASSET_BASE,
+    R2_PUBLISHER_LOCK_READ_TOKEN: "test" };
+  const rules = releases.flatMap(release => ["word-images", "word-audio"].map(bucket => ({
+    prefix: `${bucket}/japan/${release}/`, enabled: true, condition: { type: "Indefinite" },
+  })));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ success: true, result: { rules } }));
+  for (const release of releases) {
+    fixture.finalize(release);
+    const snapshot = { categories: [{ id: "fixture-live" }, { id: "fixture-second" }], translations: [] };
+    const reused = previouslyPublishedJapanWordIds(release).map(id =>
+      ({ id, word: id, category: "fixture-live", image_url: FIXTURE_ASSET_BASE, ja: id })).sort((a,b) => a.id.localeCompare(b.id));
+    const plan = await prepareJapanPublication(codeRoot, fixture.root, release, snapshot, "database", "storage", reused);
+    const file = fixture.writePlan(release, plan);
+    const admitted = loadPlan(file, fixture.root, release);
+    assert.equal(admitted.plan.summary.storageObjects, newJapanTravelWordIds(release).length * 4);
+    for (const { word } of admitted.plan.entries) assert.equal(isGuardedWord(word), true);
+    assert.equal(Object.isFrozen(admitted.plan.entries[0].word), true);
+    const edited = structuredClone(plan);
+    edited.entries[0].word.ja = "別の語";
+    const { planDigest: _discard, ...content } = edited;
+    const changed = fixture.writePlan(release, { ...content, planDigest: digest(content) }, "-changed");
+    assert.throws(() => loadPlan(changed, fixture.root, release), /differs from finalized content/);
+    const { verifiedPrefixes } = await verifyJapanRetentionScope(environment, release);
+    assert.deepEqual(verifiedPrefixes, [`word-images/japan/${release}/`, `word-audio/japan/${release}/`]);
+  }
+});
+
+test("Japan publisher applies, resumes and rolls back mixed categories on isolated PostgreSQL", { skip: !db }, async t => {
+  const fixture = await reviewFixture(t);
+  const connection = new URL(db!);
+  assert.ok(["localhost", "127.0.0.1", "[::1]"].includes(connection.hostname));
+  assert.equal(connection.pathname, "/tuji_credits_test");
+  const name = `japan_publish_${randomUUID().slice(0, 8)}`;
+  const admin = postgres(connection.toString(), { max: 1 });
+  await admin.unsafe(`CREATE DATABASE ${name}`);
+  connection.pathname = `/${name}`;
+  const sql = postgres(connection.toString(), { max: 1, onnotice: () => {} });
+  const lockSql = postgres(connection.toString(), { max: 1, onnotice: () => {} });
+  try {
+    for (const statement of migrateDdlFor(new Set([...CATALOGUE_TABLES, "word_media", "word_example_media", "word_tags", "tags"]))) {
+      await sql.unsafe(statement);
+    }
+    await sql.unsafe(`
+      CREATE TABLE user_cards (card_id BIGINT);
+      CREATE TABLE user_favorites (word_id TEXT);
+      CREATE TABLE user_learned (word_id TEXT);
+      CREATE TABLE user_words (word_id TEXT);
+      CREATE TABLE study_logs (word_id TEXT);
+      CREATE TABLE study_reports (word_id TEXT);
+      CREATE TABLE user_atlas_items (canonical_word_id TEXT);
+      CREATE TABLE user_settings (study_category TEXT, study_categories TEXT);
+      INSERT INTO categories (id, name, name_zh, emoji) VALUES ('fixture-second', 'Existing', '既有', '⛩️');
+      INSERT INTO category_translations (category_id, language, name) VALUES ('fixture-second', 'ja', '既存');
+      INSERT INTO words (id, word, category, part_of_speech, pronunciation, image_url, status)
+        VALUES ('snow', 'snow', 'fixture-second', 'noun', '', 'https://assets.fixture.test/snow.webp', 'published'),
+          ('sea-turtle', 'sea turtle', 'fixture-second', 'noun', '', 'https://assets.fixture.test/sea-turtle.webp', 'published');
+      INSERT INTO word_terms (word_id, language, term) VALUES ('snow', 'ja', '雪'), ('sea-turtle', 'ja', 'ウミガメ');
+
+    `);
+    const hostFingerprint = databaseHostFingerprint(connection.toString());
+    const target = { hostFingerprint, storageBackend: "r2" as const, storageFingerprint: "fixture-r2" };
+    const confirmed = { confirmHost: hostFingerprint, confirmStorage: target.storageFingerprint };
+    const original = await snapshotJapanCategories(sql, ["fixture-second"]);
+    const release = "travel-hokkaido-02";
+    fixture.finalize(release, true);
+    const prior = await snapshotJapanDependencies(sql, previouslyPublishedJapanWordIds(release));
+    const plan = await prepareJapanPublication(codeRoot, fixture.root, release, original, hostFingerprint, target.storageFingerprint, prior);
+    const file = fixture.writePlan(release, plan);
+    const { storage, objects, state } = memoryStorage();
+    let retentionChecks = 0;
+    const deps = { root: fixture.root, sql, lockSql, storage, target, expectedRelease: release,
+      verifyRetentionScope: async () => { retentionChecks++; }, log: () => {} };
+    assert.equal((await publishRelease(file, { mode: "dry-run" }, deps)).status, "dry-run");
+    assert.equal(objects.size, 0);
+
+    state.failAfterPuts = 1;
+    await assert.rejects(publishRelease(file, { mode: "apply", ...confirmed }, deps));
+    const journalDirectory = path.join(fixture.root, "output", `${release}-publication`);
+    const journal = path.join(journalDirectory, fs.readdirSync(journalDirectory).find(name => name.startsWith("apply-manifest-"))!);
+    const first: ApplyManifest = JSON.parse(fs.readFileSync(journal, "utf8"));
+    assert.equal(first.status, "failed");
+    state.failAfterPuts = Infinity;
+    const applied = await publishRelease(file, { mode: "apply", resume: journal, ...confirmed }, deps);
+    const completed: ApplyManifest = JSON.parse(fs.readFileSync(journal, "utf8"));
+    assert.equal(applied.status, "applied");
+    assert.deepEqual(completed.resolvedExampleIds, first.resolvedExampleIds);
+    assert.equal(objects.size, plan.summary.storageObjects);
+    assert.ok(retentionChecks >= 4);
+    assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second"]), original);
+    assert.equal((await sql`SELECT count(*)::int AS n FROM words WHERE status = 'published' AND audio_url IS NULL AND id <> ALL(${['snow', 'sea-turtle']})`)[0].n, newJapanTravelWordIds(release).length);
+    assert.equal((await sql`SELECT count(*)::int AS n FROM word_example_media WHERE locale = 'ja-JP'`)[0].n, plan.summary.examples);
+
+    const other = "travel-okinawa-01";
+    fixture.finalize(other, true);
+    const existing = await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]);
+    const otherPrior = await snapshotJapanDependencies(sql, previouslyPublishedJapanWordIds(other));
+    const otherPlan = await prepareJapanPublication(codeRoot, fixture.root, other, existing, hostFingerprint, target.storageFingerprint, otherPrior);
+    assert.equal(otherPlan.summary.categoryImages, 0);
+    const otherFile = fixture.writePlan(other, otherPlan);
+    const otherDeps = { ...deps, expectedRelease: other };
+    assert.equal((await publishRelease(otherFile, { mode: "apply", ...confirmed }, otherDeps)).status, "applied");
+    assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]), existing);
+    await assert.rejects(publishRelease(file, { mode: "rollback", manifest: journal, ...confirmed }, deps), /category is used by other words/);
+    const otherDir = path.join(fixture.root, "output", `${other}-publication`);
+    const otherJournal = path.join(otherDir, fs.readdirSync(otherDir).find(item => item.startsWith("apply-manifest-"))!);
+    assert.equal((await publishRelease(otherFile, { mode: "rollback", manifest: otherJournal, ...confirmed }, otherDeps)).status, "rolled-back-storage-retained");
+    assert.equal((await publishRelease(file, { mode: "rollback", manifest: journal, ...confirmed }, deps)).status, "rolled-back-storage-retained");
+    assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]), original);
+    assert.deepEqual(await snapshotJapanDependencies(sql, ["snow"]), prior);
+    assert.deepEqual(await snapshotJapanDependencies(sql, ["sea-turtle"]), otherPrior);
+  } finally {
+    await lockSql.end();
+    await sql.end();
+    await admin.unsafe(`DROP DATABASE ${name}`);
+    await admin.end();
+  }
+});

@@ -5,6 +5,7 @@
 // words and updates the existing sake row in one serializable transaction,
 // preserving sake's word ID, example IDs, and card IDs.
 
+import { assertLegacyPublication } from "../lib/catalogue/publish/publication-scope";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -452,6 +453,7 @@ async function fetchRemoteObject(
     : object.url;
   const response = await fetch(url, {
     cache: "no-store",
+    redirect: "error",
     headers: cacheBust ? { "cache-control": "no-cache" } : undefined,
   });
   if (response.status === 404) return null;
@@ -1122,6 +1124,7 @@ async function main() {
       : DEFAULT_PLAN_FILE;
   const planBytes = fs.readFileSync(planFile);
   const plan = JSON.parse(planBytes.toString("utf8"));
+  assertLegacyPublication(plan, "alcoholic-drinks-2026-09", "alcoholic-drinks");
   const { planSha256 } = verifyPreparedPlan(plan, planBytes);
   const { databaseUrl, hostFingerprint } = databaseConfig();
   if (!ROLLBACK_FILE) assertWriterConfigured();

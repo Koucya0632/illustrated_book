@@ -21,6 +21,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { japanReleaseForImageUrl } from "../lib/storage/japan-release-media";
+import { isChubu01ImageUrl } from "../lib/storage/chubu01-media";
 import { WORD_IMAGE_CONTENT_TYPE, encodeWordImage } from "../lib/word-image-encode";
 
 const BUCKET = "word-images";
@@ -90,10 +92,19 @@ async function main() {
     let updated = 0;
     let skippedUpload = 0;
     let missingRow = 0;
+    let protectedImages = 0;
     const failures: Array<{ id: string; reason: string }> = [];
 
     for (const filename of files) {
       const id = filename.replace(/\.[a-z0-9]+$/i, "");
+      const [row] = await sql<{ id: string; image_url: string | null }[]>`
+        SELECT id, image_url FROM words WHERE id = ${id}
+      `;
+      if (isChubu01ImageUrl(row?.image_url) || japanReleaseForImageUrl(row?.image_url)) {
+        protectedImages++;
+        console.log(`  [${id}] protected Japan travel image, skip`);
+        continue;
+      }
       const storagePath = `${id}.webp`;
       const newUrl = publicObjectUrl(BUCKET, storagePath);
 
@@ -121,25 +132,27 @@ async function main() {
       }
 
       // 2. Update DB row
-      const row = await sql<{ id: string; image_url: string | null }[]>`
-        SELECT id, image_url FROM words WHERE id = ${id}
-      `;
-      if (row.length === 0) {
+      if (!row) {
         missingRow++;
         console.log(`  ? ${id}: no DB row — skipping image_url update`);
         continue;
       }
-      if (row[0].image_url === newUrl) {
+      if (row.image_url === newUrl) {
         continue;
       }
       if (APPLY) {
-        await sql`
+        const changed = await sql<{ id: string }[]>`
           UPDATE words SET
             image_url = ${newUrl},
-            image_source_url = COALESCE(image_source_url, ${row[0].image_url}),
+            image_source_url = COALESCE(image_source_url, ${row.image_url}),
             image_license = COALESCE(image_license, ${"local-upload"})
-          WHERE id = ${id}
+          WHERE id = ${id} AND image_url IS NOT DISTINCT FROM ${row.image_url}
+          RETURNING id
         `;
+        if (changed.length !== 1) {
+          failures.push({ id, reason: "image URL changed concurrently" });
+          continue;
+        }
       }
       updated++;
       console.log(`  ${APPLY ? "✓" : "·"} ${id} → image_url ${APPLY ? "updated" : "WOULD update"}`);
@@ -148,7 +161,7 @@ async function main() {
     console.log(
       `[upload-local-images] done: ${uploaded} ${APPLY ? "uploaded" : "would-upload"}, ` +
         `${skippedUpload} already-on-storage, ${updated} ${APPLY ? "DB rows updated" : "DB rows would update"}, ` +
-        `${missingRow} missing rows, ${failures.length} failures`,
+        `${missingRow} missing rows, ${protectedImages} protected images skipped, ${failures.length} failures`,
     );
     if (failures.length) {
       console.log("[upload-local-images] failures:");

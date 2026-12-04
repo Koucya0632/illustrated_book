@@ -20,6 +20,9 @@ import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
 import { prepareMainWordImageCandidate } from "../lib/main-word-image-replacement";
+import { japanReleaseForImageUrl, japanReleaseForMediaPath, japanReleaseMediaPath } from "../lib/storage/japan-release-media";
+import { chubu01ImagePath, isChubu01ImageUrl, isChubu01MediaPath } from "../lib/storage/chubu01-media";
+import { writeProtectedJapanMediaVersion } from "../lib/catalogue/publish/chubu01-maintenance";
 import { WORD_IMAGE_CONTENT_TYPE } from "../lib/word-image-encode";
 
 loadEnvConfig(process.cwd());
@@ -186,8 +189,12 @@ async function main() {
       const candidate = prepared[index];
       const id = candidate.id;
       const fullPath = path.join(sourceDir, filename);
-      const storagePath = `${id}-ai-${candidate.sha256.slice(0, 12)}.webp`;
       const old = rowById.get(id)!;
+      const japanRelease = japanReleaseForImageUrl(old.image_url);
+      const storagePath = japanRelease ? japanReleaseMediaPath(japanRelease, "word", id, candidate.sha256)
+        : isChubu01ImageUrl(old.image_url)
+        ? chubu01ImagePath("word", id, candidate.sha256)
+        : `${id}-ai-${candidate.sha256.slice(0, 12)}.webp`;
       return {
         id,
         localFile: fullPath,
@@ -214,12 +221,17 @@ async function main() {
     const existing = new Set(await listPublicObjects(BUCKET, ""));
 
     for (const item of items) {
+      const bytes = preparedById.get(item.id)?.bytes;
+      if (!bytes) throw new Error(`${item.id}: prepared WebP bytes are missing`);
+      if (isChubu01MediaPath(item.storagePath) || japanReleaseForMediaPath(item.storagePath)) {
+        await writeProtectedJapanMediaVersion(BUCKET, item.storagePath, bytes, WORD_IMAGE_CONTENT_TYPE);
+        console.log(`  ↑ ${item.storagePath}`);
+        continue;
+      }
       if (existing.has(item.storagePath)) {
         console.log(`  = ${item.storagePath} already uploaded`);
         continue;
       }
-      const bytes = preparedById.get(item.id)?.bytes;
-      if (!bytes) throw new Error(`${item.id}: prepared WebP bytes are missing`);
       try {
         await putPublicObject(BUCKET, item.storagePath, bytes, {
         contentType: WORD_IMAGE_CONTENT_TYPE,

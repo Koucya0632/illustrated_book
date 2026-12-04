@@ -21,6 +21,9 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { createServiceRoleClient } from "@/lib/supabase/server";
+import { WORD_IMAGE_CONTENT_TYPE } from "../word-image-encode";
+import { japanReleaseForMediaPath } from "./japan-release-media";
+import { isChubu01MediaObject } from "./chubu01-media";
 import { publicObjectUrl, type PublicBucket } from "./public-objects";
 import {
   deleteObject,
@@ -143,6 +146,15 @@ export async function putPublicObject(
   body: Buffer,
   options: PutPublicObjectOptions,
 ): Promise<string> {
+  if (isChubu01MediaObject(bucket, path)) {
+    throw new Error("Chubu 01 media requires the verified retention writer");
+  }
+  if ((bucket === "word-images" || bucket === "word-audio") && japanReleaseForMediaPath(path)) {
+    throw new Error("Japan travel media requires the verified retention writer");
+  }
+  if (bucket === "word-images" && options.contentType !== WORD_IMAGE_CONTENT_TYPE) {
+    throw new Error(`word-images requires ${WORD_IMAGE_CONTENT_TYPE}`);
+  }
   assertWriterConfigured();
   const cacheControl = options.cacheControl ?? DEFAULT_CACHE_CONTROL;
 

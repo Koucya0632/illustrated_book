@@ -5,9 +5,14 @@
 
 import postgres from "postgres";
 import { SPANS_VERSION } from "../../example-spans";
+import { CHUBU01 } from "../../storage/chubu01-media";
 import { publicObjectUrl } from "../../storage/public-objects";
 import { canonical, sameValue, type PublishPlan } from "./plan";
+import { assertVerifiedSharedPlan } from "./publication-scope";
+import { isChubu01Publication } from "./chubu01-publication";
+import { isJapanPublication, type JapanCategorySnapshot, type JapanPublishedDependency } from "./japan-publication";
 import type { ApplyManifest } from "./publish";
+import { verifyAllRemoteObjects, type StoragePort } from "./storage";
 
 type Sql = ReturnType<typeof postgres>;
 type Tx = postgres.TransactionSql;
@@ -36,6 +41,42 @@ export function expectedCategory(plan: PublishPlan) {
     color: plan.category.color,
     image_url: plan.category.imageUrl,
   };
+}
+
+async function readCategoryRows(sql: Sql | Tx, ids: readonly string[], lock: boolean) {
+  const rowLock = lock ? sql`FOR UPDATE` : sql``;
+  const categories = await sql<{ value: Json }[]>`
+    SELECT to_jsonb(c) AS value FROM categories c WHERE id = ANY(${ids}) ORDER BY id ${rowLock}
+  `;
+  const translations = await sql<{ value: Json }[]>`
+    SELECT to_jsonb(t) AS value FROM category_translations t
+    WHERE category_id = ANY(${ids}) ORDER BY category_id, language ${rowLock}
+  `;
+  return { categories: categories.map(({ value }) => value), translations: translations.map(({ value }) => value) };
+}
+
+export async function snapshotJapanCategories(sql: Sql, ids: readonly string[]): Promise<JapanCategorySnapshot> {
+  return await readCategoryRows(sql, ids, false) as JapanCategorySnapshot;
+}
+
+function preservedCategories(sql: Sql | Tx, plan: PublishPlan, lock: boolean) {
+  return readCategoryRows(sql, plan.categoryBefore.categories.map(({ id }: { id: string }) => id), lock);
+}
+
+export async function snapshotJapanDependencies(sql: Sql | Tx, ids: readonly string[], lock = false) {
+  if (!ids.length) return [];
+  const lockRows = lock ? sql`FOR SHARE OF w, ja` : sql``;
+  return sql<JapanPublishedDependency[]>`
+    SELECT w.id, w.word, w.category, w.image_url, ja.term AS ja FROM words w
+    JOIN word_terms ja ON ja.word_id = w.id AND ja.language = 'ja'
+    WHERE w.id = ANY(${ids}) AND w.status = 'published' AND w.deleted_at IS NULL
+      AND w.image_url IS NOT NULL
+    ORDER BY w.id ${lockRows}
+  `;
+}
+
+function japanDependencies(sql: Sql | Tx, plan: PublishPlan, lock: boolean) {
+  return snapshotJapanDependencies(sql, plan.reused.map(({ id }: JapanPublishedDependency) => id), lock);
 }
 
 export async function inspectDatabase(sql: Sql, plan: PublishPlan) {
@@ -93,14 +134,17 @@ export async function inspectDatabase(sql: Sql, plan: PublishPlan) {
     WHERE t.term = ANY(${plan.entries.map((item: any) => item.word.ja)})
       AND NOT (w.id = ANY(${ids})) ORDER BY w.id
   `;
-  const category = await sql<Json[]>`
+  const japan = isJapanPublication(plan);
+  const reusedMatches = !japan || sameValue(canonical(await japanDependencies(sql, plan, false)), canonical(plan.reused));
+  const preserved = isChubu01Publication(plan) || japan ? await preservedCategories(sql, plan, false) : null;
+  const category = !plan.category ? [] : await sql<Json[]>`
     SELECT id, name, name_zh, emoji, description, description_en, color, image_url
     FROM categories WHERE id = ${plan.category.id}
   `;
-  const categoryTranslations = await sql<Json[]>`
+  const categoryTranslations = !plan.category ? [] : await sql<Json[]>`
     SELECT category_id, language, name, description
     FROM category_translations
-    WHERE category_id = ${plan.category.id} AND language = 'ja'
+    WHERE category_id = ${plan.category.id} AND (language = 'ja' OR ${japan})
   `;
   const spanCollisions = await sql<{ sentence_language: string; sentence: string }[]>`
     SELECT DISTINCT sentence_language, sentence
@@ -115,26 +159,30 @@ export async function inspectDatabase(sql: Sql, plan: PublishPlan) {
     words.length === ids.length && ids.every((id: string) => states.get(id) === "draft");
   const alreadyPublished =
     words.length === ids.length && ids.every((id: string) => states.get(id) === "published");
-  const categoryMatches = category.length === 0 || sameValue(category[0], expectedCategory(plan));
-  const expectedCategoryTranslation = {
-    category_id: plan.category.id,
-    language: "ja",
-    name: plan.category.nameJa,
-    description: plan.category.descriptionJa,
-  };
-  const categoryTranslationMatches =
-    categoryTranslations.length === 0 ||
-    (categoryTranslations.length === 1 &&
-      sameValue(categoryTranslations[0], expectedCategoryTranslation));
+  const existingCategoryMatches = !preserved || sameValue(canonical(preserved.categories), canonical(plan.categoryBefore.categories));
+  const existingTranslationsMatch = !preserved || sameValue(canonical(preserved.translations), canonical(plan.categoryBefore.translations));
+  const expectedCategoryTranslation = plan.category ? {
+    category_id: plan.category.id, language: "ja",
+    name: plan.category.nameJa, description: plan.category.descriptionJa,
+  } : null;
+  const expectNewCategoryRows = japan && !newSeries;
+  const categoryMatches = existingCategoryMatches && (!plan.category ||
+    (japan && !expectNewCategoryRows ? category.length === 0 :
+      (!japan && category.length === 0) || sameValue(category[0], expectedCategory(plan))));
+  const categoryTranslationMatches = existingTranslationsMatch && (!plan.category ||
+    (japan && !expectNewCategoryRows ? categoryTranslations.length === 0 :
+      (!japan && categoryTranslations.length === 0) ||
+      (categoryTranslations.length === 1 && sameValue(categoryTranslations[0], expectedCategoryTranslation))));
   return {
     tables,
     missingTables,
     words,
     headwordConflicts,
     japaneseConflicts,
-    category: category[0] ?? null,
+    category: preserved ?? category[0] ?? null,
     categoryMatches,
     categoryTranslationMatches,
+    reusedMatches,
     spanCollisions,
     newSeries,
     resumableDraft,
@@ -143,17 +191,13 @@ export async function inspectDatabase(sql: Sql, plan: PublishPlan) {
       missingTables.length === 0 &&
       headwordConflicts.length === 0 && japaneseConflicts.length === 0 &&
       categoryMatches &&
-      categoryTranslationMatches &&
+      categoryTranslationMatches && reusedMatches &&
       (newSeries || resumableDraft || alreadyPublished) &&
       (spanCollisions.length === 0 || resumableDraft || alreadyPublished),
   };
 }
 
-export async function insertDraftContent(
-  tx: Tx,
-  plan: PublishPlan,
-  exampleIds: Record<string, string>,
-): Promise<void> {
+async function insertDraftCategoryRows(tx: Tx, plan: PublishPlan): Promise<void> {
   const category = expectedCategory(plan);
   await tx`
     INSERT INTO categories
@@ -170,7 +214,13 @@ export async function insertDraftContent(
     VALUES (${category.id}, 'ja', ${plan.category.nameJa}, ${plan.category.descriptionJa})
     ON CONFLICT (category_id, language) DO NOTHING
   `;
+}
 
+async function insertDraftContentRows(
+  tx: Tx,
+  plan: PublishPlan,
+  exampleIds: Record<string, string>,
+): Promise<void> {
   for (const item of plan.entries) {
     const word = item.word;
     const imageUrl = publicObjectUrl("word-images", item.image.storagePath);
@@ -277,7 +327,7 @@ export async function insertDraftContent(
   }
 }
 
-export async function reserveExampleIds(
+async function reserveExampleIdsRows(
   sql: Sql,
   plan: PublishPlan,
 ): Promise<Record<string, string>> {
@@ -326,12 +376,62 @@ export async function resolveDraftExampleIds(sql: Sql | Tx, plan: PublishPlan) {
   return result;
 }
 
+async function assertSharedCategoryRows(tx: Tx, plan: PublishPlan, manifest: ApplyManifest) {
+  if (isChubu01Publication(plan) || isJapanPublication(plan)) {
+    // The locked snapshot protects existing category rows and translations.
+    const current = await preservedCategories(tx, plan, true);
+    assertRowSet(`${plan.series} preserved categories`, current.categories, plan.categoryBefore.categories);
+    assertRowSet(`${plan.series} preserved translations`, current.translations, plan.categoryBefore.translations);
+    if (isJapanPublication(plan)) {
+      assertRowSet(`${plan.series} published dependencies`, await japanDependencies(tx, plan, true), plan.reused);
+    }
+    if (!plan.category) return;
+  }
+  const categoryRows = await tx<Json[]>`
+    SELECT id, name, name_zh, emoji, description, description_en, color, image_url
+    FROM categories WHERE id = ${plan.category.id} FOR UPDATE
+  `;
+  assertRowSet(`${plan.series} category`, categoryRows, [expectedCategory(plan)]);
+  const categoryTranslations = manifest.categoryExistedBefore
+    ? await tx<Json[]>`
+        SELECT category_id, language, name, description
+        FROM category_translations
+        WHERE category_id = ${plan.category.id} AND language = 'ja'
+        FOR UPDATE
+      `
+    : await tx<Json[]>`
+        SELECT category_id, language, name, description
+        FROM category_translations
+        WHERE category_id = ${plan.category.id}
+        FOR UPDATE
+      `;
+  assertRowSet(`${plan.series} category translation`, categoryTranslations, [{
+    category_id: plan.category.id,
+    language: "ja",
+    name: plan.category.nameJa,
+    description: plan.category.descriptionJa,
+  }]);
+}
+
+function publishedHeadwordAudioUrl(
+  item: { headwordAudio: { locale: string; storagePath: string }[] },
+  locale: string,
+  phase: "draft" | "published",
+  required = true,
+): string | null {
+  if (phase === "draft") return null;
+  const clip = item.headwordAudio.find(audio => audio.locale === locale);
+  if (required && !clip) throw new Error(`publish refused: missing ${locale} headword audio`);
+  return clip ? publicObjectUrl("word-audio", clip.storagePath) : null;
+}
+
 export async function assertStoredContentMatchesPlan(
   tx: Tx,
   plan: PublishPlan,
   exampleIds: Record<string, string>,
   manifest: ApplyManifest,
   phase: "draft" | "published",
+  checkCategories: (tx: Tx) => Promise<void> = tx => assertSharedCategoryRows(tx, plan, manifest),
 ) {
   const ids = plan.entries.map((item: any) => item.word.id);
   const english = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.en));
@@ -350,13 +450,8 @@ export async function assertStoredContentMatchesPlan(
     part_of_speech: item.word.partOfSpeech,
     pronunciation: item.word.pronunciation,
     image_url: publicObjectUrl("word-images", item.image.storagePath),
-    audio_url:
-      phase === "published"
-        ? publicObjectUrl(
-            "word-audio",
-            item.headwordAudio.find((audio: any) => audio.locale === "en-US").storagePath,
-          )
-        : null,
+    audio_url: publishedHeadwordAudioUrl(item, "en-US", phase,
+      plan.kind !== "chubu01-preserve-categories-review" && !isChubu01Publication(plan) && !isJapanPublication(plan)),
     cefr_level: item.word.cefrLevel,
     status: phase,
     also_known_as: [],
@@ -408,13 +503,7 @@ export async function assertStoredContentMatchesPlan(
       reading: item.word.jaReading,
       pronunciation: item.word.jaReading,
       reading_segments: item.word.jaReadingSegments,
-      audio_url:
-        phase === "published"
-          ? publicObjectUrl(
-              "word-audio",
-              item.headwordAudio.find((audio: any) => audio.locale === "ja-JP").storagePath,
-            )
-          : null,
+      audio_url: publishedHeadwordAudioUrl(item, "ja-JP", phase),
     },
   ]);
   assertRowSet("headword terms", terms, expectedTerms);
@@ -469,35 +558,12 @@ export async function assertStoredContentMatchesPlan(
   `;
   const expectedCategoryLinks = plan.entries.map((item: any) => ({
     word_id: item.word.id,
-    category_id: plan.category.id,
+    category_id: item.word.category,
     is_primary: true,
   }));
   assertRowSet("category links", categoryLinks, expectedCategoryLinks);
 
-  const categoryRows = await tx<Json[]>`
-    SELECT id, name, name_zh, emoji, description, description_en, color, image_url
-    FROM categories WHERE id = ${plan.category.id} FOR UPDATE
-  `;
-  assertRowSet(`${plan.series} category`, categoryRows, [expectedCategory(plan)]);
-  const categoryTranslations = manifest.categoryExistedBefore
-    ? await tx<Json[]>`
-        SELECT category_id, language, name, description
-        FROM category_translations
-        WHERE category_id = ${plan.category.id} AND language = 'ja'
-        FOR UPDATE
-      `
-    : await tx<Json[]>`
-        SELECT category_id, language, name, description
-        FROM category_translations
-        WHERE category_id = ${plan.category.id}
-        FOR UPDATE
-      `;
-  assertRowSet(`${plan.series} category translation`, categoryTranslations, [{
-    category_id: plan.category.id,
-    language: "ja",
-    name: plan.category.nameJa,
-    description: plan.category.descriptionJa,
-  }]);
+  await checkCategories(tx);
 
   const catalogue = new Map<string, string>();
   for (const row of await tx<{ word_id: string; term: string }[]>`
@@ -671,7 +737,7 @@ export async function assertStoredContentMatchesPlan(
       card_type: "回想卡",
       front: "",
       back: item.word.word,
-      explanation: `${item.word.word} ${item.word.pronunciation} — ${item.word.chinese}`,
+      explanation: `${[item.word.word, item.word.pronunciation].filter(Boolean).join(" ")} — ${item.word.chinese}`,
       tags: [item.word.category, item.word.partOfSpeech, "看圖選英文"],
       deck_key: "image-en",
     },
@@ -688,7 +754,12 @@ export async function assertStoredContentMatchesPlan(
   assertRowSet("cards", cards, expectedCards);
 }
 
-export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyManifest) {
+async function publishDraftRows(
+  tx: Tx,
+  plan: PublishPlan,
+  manifest: ApplyManifest,
+  checkCategories: (tx: Tx) => Promise<void> = tx => assertSharedCategoryRows(tx, plan, manifest),
+) {
   const ids = plan.entries.map((item: any) => item.word.id);
   const states = await tx<{ id: string; status: string }[]>`
     SELECT id, status FROM words WHERE id = ANY(${ids}) FOR UPDATE
@@ -700,7 +771,7 @@ export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyMan
   if (!sameValue(resolved, manifest.resolvedExampleIds)) {
     throw new Error("publish refused: example IDs changed after Storage staging");
   }
-  await assertStoredContentMatchesPlan(tx, plan, resolved, manifest, "draft");
+  await assertStoredContentMatchesPlan(tx, plan, resolved, manifest, "draft", checkCategories);
   const objectByKey = new Map(manifest.storageObjects.map((object) => [object.key, object]));
   for (const item of plan.entries) {
     const image = objectByKey.get(`${item.image.bucket}|${item.image.storagePath}`)!;
@@ -760,7 +831,7 @@ export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyMan
       INSERT INTO cards (word_id, card_type, front, back, explanation, tags, deck_key)
       VALUES (
         ${item.word.id}, '回想卡', '', ${item.word.word},
-        ${`${item.word.word} ${item.word.pronunciation} — ${item.word.chinese}`},
+        ${`${[item.word.word, item.word.pronunciation].filter(Boolean).join(" ")} — ${item.word.chinese}`},
         ${[item.word.category, item.word.partOfSpeech, "看圖選英文"]}, 'image-en'
       )
     `;
@@ -780,10 +851,10 @@ export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyMan
   if (published.length !== plan.summary.words) {
     throw new Error(`publish refused: expected to publish ${plan.summary.words} rows, changed ${published.length}`);
   }
-  await assertStoredContentMatchesPlan(tx, plan, resolved, manifest, "published");
+  await assertStoredContentMatchesPlan(tx, plan, resolved, manifest, "published", checkCategories);
 }
 
-export async function countUserReferences(sql: Sql | Tx, ids: string[], category: string) {
+export async function countUserReferences(sql: Sql | Tx, ids: string[], category: string | null) {
   const [row] = await sql<Record<string, number>[]>`
     SELECT
       (SELECT count(*)::int FROM user_cards uc JOIN cards c ON c.id = uc.card_id WHERE c.word_id = ANY(${ids})) AS user_cards,
@@ -805,18 +876,22 @@ export async function countUserReferences(sql: Sql | Tx, ids: string[], category
  * they still match the plan and nothing outside the release depends on them.
  * Storage objects are content-addressed and kept; the manifest lists them. */
 export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: ApplyManifest) {
+  assertVerifiedSharedPlan(plan);
   const ids = plan.entries.map((item: any) => item.word.id);
   const english = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.en));
   const japanese = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.ja));
   await sql.begin(async (tx) => {
     await tx.unsafe("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('tuji-release-publisher'), hashtext(${plan.series})) AS held`;
+    if (!lock.held) throw new Error("release is locked by another database transaction");
     // These tables contain logical (non-FK) links to words/sentences or the
     // category preference. Freeze their writers for the short rollback
     // transaction so no new reference can slip in after the CAS checks.
     await tx.unsafe(`
       LOCK TABLE word_relations, sentence_spans, word_definitions,
         word_examples, word_example_translations, category_translations,
-        user_settings
+        user_settings, user_cards, user_favorites, user_learned, user_words,
+        study_logs, study_reports, user_atlas_items
       IN SHARE ROW EXCLUSIVE MODE
     `);
     const states = await tx<{ id: string; status: string }[]>`
@@ -839,7 +914,8 @@ export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: Ap
     }
     await assertStoredContentMatchesPlan(tx, plan, resolved, manifest, phase);
 
-    const userReferences = await countUserReferences(tx, ids, plan.category.id);
+    const preserveCategories = !plan.category || manifest.categoryExistedBefore;
+    const userReferences = await countUserReferences(tx, ids, plan.category?.id ?? null);
     const userReferenceCount = Object.values(userReferences).reduce(
       (sum, value) => sum + Number(value),
       0,
@@ -898,14 +974,113 @@ export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: Ap
     if (outsideSpanLinks.length > 0) {
       throw new Error(`rollback refused: outside sentence spans now link to the ${plan.series} series`);
     }
+    if (!preserveCategories) {
+      const [outsideCategory] = await tx`SELECT count(*)::int AS count FROM words
+        WHERE category = ${plan.category.id} AND id <> ALL(${ids})`;
+      if (outsideCategory.count > 0) throw new Error("rollback refused: the category is used by other words");
+    }
     await tx`
       DELETE FROM sentence_spans
       WHERE (sentence_language = 'en' AND sentence = ANY(${english}))
          OR (sentence_language = 'ja' AND sentence = ANY(${japanese}))
     `;
     await tx`DELETE FROM words WHERE id = ANY(${ids})`;
-    if (!manifest.categoryExistedBefore) {
+    if (!preserveCategories) {
       await tx`DELETE FROM categories WHERE id = ${plan.category.id}`;
     }
   });
+}
+
+export async function insertDraftContent(tx: Tx, plan: PublishPlan, exampleIds: Record<string, string>) {
+  assertVerifiedSharedPlan(plan);
+  if (plan.category) await insertDraftCategoryRows(tx, plan);
+  return insertDraftContentRows(tx, plan, exampleIds);
+}
+
+export async function reserveExampleIds(sql: Sql, plan: PublishPlan) {
+  assertVerifiedSharedPlan(plan);
+  return reserveExampleIdsRows(sql, plan);
+}
+
+export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyManifest) {
+  assertVerifiedSharedPlan(plan);
+  return publishDraftRows(tx, plan, manifest);
+}
+
+/** Keep the pre-existing Australia fixture on its explicitly isolated DB.
+ * Its transaction helpers close over a transaction opened by the fixture client. */
+export function australiaFixtureRows(sql: Sql) {
+  const { host, database } = sql.options;
+  if (database !== "tuji_au_test" || host.length !== 1 || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(host[0])) {
+    throw new Error("Australia fixture rows require the isolated loopback database");
+  }
+  return {
+    reserveExampleIds: (plan: PublishPlan) => reserveExampleIdsRows(sql, plan),
+    begin<T>(work: (tx: Tx, rows: {
+      insertDraft: (plan: PublishPlan, exampleIds: Record<string, string>) => Promise<void>;
+      publish: (plan: PublishPlan, manifest: ApplyManifest) => Promise<void>;
+    }) => Promise<T>) {
+      return sql.begin("isolation level serializable", (tx) => work(tx, {
+        insertDraft: async (plan, exampleIds) => {
+          await insertDraftCategoryRows(tx, plan);
+          await insertDraftContentRows(tx, plan, exampleIds);
+        },
+        publish: (plan, manifest) => publishDraftRows(tx, plan, manifest),
+      }));
+    },
+  };
+}
+
+/** Exercise the shared word/media transaction against an explicitly local
+ * test database. Shared production write entry points still require admission. */
+export function chubu01FixtureRows(databaseUrl: string) {
+  const url = new URL(databaseUrl);
+  if (url.protocol !== "postgres:" || url.hostname !== "127.0.0.1" ||
+      url.port !== "49623" || !/^\/chubu_plan_[a-f0-9]{8}$/.test(url.pathname) ||
+      url.search || url.hash) {
+    throw new Error("Chubu 01 fixture rows require the isolated loopback database");
+  }
+
+  return async function rehearse(
+    fixture: {
+      plan: PublishPlan;
+      manifest: ApplyManifest;
+      checkCategories: (tx: Tx) => Promise<void>;
+      storage: Pick<StoragePort, "fetch">;
+      recoverPublished?: boolean;
+    },
+  ) {
+    const { plan, manifest, checkCategories, storage } = fixture;
+    if (plan.series !== CHUBU01 || plan.productionWriteAllowed !== false ||
+        plan.publishable !== false || plan.kind !== "chubu01-preserve-categories-review") {
+      throw new Error("expected a Chubu 01 review fixture");
+    }
+    const sql = postgres(databaseUrl, { max: 1, connect_timeout: 5 });
+    try {
+      await sql.begin("isolation level serializable", async tx => {
+        const [target] = await tx<{ name: string; addr: string }[]>`
+          SELECT current_database() AS name, host(inet_server_addr()) AS addr
+        `;
+        if (target.name !== url.pathname.slice(1) || target.addr !== "127.0.0.1") {
+          throw new Error("unexpected Chubu 01 fixture database identity");
+        }
+        if (fixture.recoverPublished) {
+          const ids = await resolveDraftExampleIds(tx, plan);
+          if (!sameValue(ids, manifest.resolvedExampleIds)) {
+            throw new Error("resume refused: stored example identity differs from the manifest");
+          }
+          await verifyAllRemoteObjects(storage, manifest.storageObjects);
+          await assertStoredContentMatchesPlan(tx, plan, ids, manifest, "published", checkCategories);
+          return;
+        }
+        await checkCategories(tx);
+        await insertDraftContentRows(tx, plan, manifest.resolvedExampleIds);
+        // Exercise the late storage check while the draft rows are still uncommitted.
+        await verifyAllRemoteObjects(storage, manifest.storageObjects);
+        await publishDraftRows(tx, plan, manifest, checkCategories);
+      });
+    } finally {
+      await sql.end({ timeout: 3 });
+    }
+  };
 }

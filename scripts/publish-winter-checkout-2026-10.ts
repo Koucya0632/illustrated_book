@@ -16,6 +16,7 @@
 //     --confirm-host <database-fingerprint> \
 //     --confirm-storage <storage-fingerprint>
 
+import { assertLegacyPublication } from "../lib/catalogue/publish/publication-scope";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -992,7 +993,7 @@ function buildStorageObjects(plan: any, exampleIds: Record<string, string>): Sto
 }
 
 async function verifyRemoteObject(object: StorageObjectPlan) {
-  const response = await fetch(object.url, { cache: "no-store" });
+  const response = await fetch(object.url, { cache: "no-store", redirect: "error" });
   if (!response.ok) throw new Error(`${object.key}: remote HTTP ${response.status}`);
   const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
   if (contentType !== object.mimeType) {
@@ -1361,6 +1362,7 @@ async function main() {
       : DEFAULT_PLAN_FILE;
   const planBytes = fs.readFileSync(planFile);
   const plan = JSON.parse(planBytes.toString("utf8"));
+  assertLegacyPublication(plan, "winter-checkout-2026-10", "winter-checkout-2026-10");
   const { planSha256 } = verifyPreparedPlan(plan, planBytes);
   if (actionManifest && (!sameBagValue(actionManifest.existingBagBefore, plan.existingBagUpdate.before) ||
       !sameBagValue(actionManifest.existingBagAfter, plan.existingBagUpdate.after))) {

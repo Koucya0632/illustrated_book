@@ -42,6 +42,10 @@ test("an example carries its clips by locale, and none when it has none", () => 
   assert.deepEqual(word.examples.map((e: { audioUrls?: unknown }) => e.audioUrls), [clips, undefined, undefined]);
   // postgres-js may hand the column over as a string.
   assert.deepEqual(rowToWord(row(JSON.stringify([example(clips)]))).examples[0].audioUrls, clips);
+  const jaOnly = { "ja-JP": clips["ja-JP"] };
+  const japaneseOnlyWord = rowToWord({ ...row([example(jaOnly)]), audio_by_locale: jaOnly });
+  assert.deepEqual(japaneseOnlyWord.audioUrls, jaOnly);
+  assert.deepEqual(japaneseOnlyWord.examples[0].audioUrls, jaOnly);
 });
 
 test("the catalogue query reads each example's own clips", () => {
@@ -51,6 +55,10 @@ test("the catalogue query reads each example's own clips", () => {
   );
 });
 
-test("the word page plays an example's clips, not synthesis of its text alone", () => {
-  assert.match(read("app/word/[id]/page.tsx"), /<PronunciationButton text=\{sentence\} audioUrls=\{ex\.audioUrls\}/);
+test("the word page binds pronunciation to the language of the rendered word and examples", () => {
+  const page = read("app/word/[id]/page.tsx");
+  assert.match(page, /const wordLanguage = w\.targetLanguage \?\?/);
+  assert.match(page, /learningSentence\(ex, wordLanguage\)/);
+  assert.match(page, /<PronunciationButton text=\{w\.word\} audioUrls=\{w\.audioUrls\} language=\{wordLanguage\}/);
+  assert.match(page, /<PronunciationButton text=\{sentence\} audioUrls=\{ex\.audioUrls\} language=\{wordLanguage\}/);
 });

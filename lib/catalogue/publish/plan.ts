@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { CHUBU01, chubu01AudioPath, chubu01ImagePath } from "../../storage/chubu01-media";
 import { publicObjectUrl } from "../../storage/public-objects";
 
 // Plans are JSON written by prepare.ts and read back from disk; their nested
@@ -15,10 +16,28 @@ export type PublishPlan = any;
  * that applies a plan is the code that was there when it was reviewed. */
 export const PUBLISHER_SOURCES = [
   "lib/catalogue/publish/plan.ts",
+  "lib/catalogue/releases.ts",
+  "lib/catalogue/release-hold.ts",
+  "lib/catalogue/series.ts",
+  "lib/catalogue/publish/descriptor.ts",
+  "lib/catalogue/publish/prepare.ts",
+  "lib/catalogue/publish/publication-scope.ts",
+  "lib/storage/public-objects.ts",
+  "lib/storage/chubu01-media.ts",
+  "lib/storage/public-writer.ts",
+  "lib/storage/r2-rest.ts",
+  "scripts/prepare-release-plan.ts",
   "lib/catalogue/publish/database.ts",
   "lib/catalogue/publish/storage.ts",
+  "lib/catalogue/publish/r2-storage.ts",
   "lib/catalogue/publish/publish.ts",
+  "lib/catalogue/publish/journal-lock.ts",
   "scripts/publish-release.ts",
+] as const;
+
+export const CHUBU01_PUBLISHER_SOURCES = [
+  ...PUBLISHER_SOURCES, "lib/catalogue/publish/chubu01-plan.ts", "lib/catalogue/publish/chubu01-publication.ts",
+  "scripts/prepare-chubu01-publication.ts",
 ] as const;
 
 export const publisherSourceKey = (file: string) => `publisher:${file}`;
@@ -51,7 +70,7 @@ export function sameValue(left: unknown, right: unknown): boolean {
 export function planContent(plan: PublishPlan) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { planDigest, createdAt, status, databasePreflight, storageTarget, ...content } = plan;
-  return content;
+  return plan.schemaVersion === 2 ? { ...content, databasePreflight, storageTarget } : content;
 }
 
 /** Refuse a plan whose content, pinned sources, publisher code or local media
@@ -61,7 +80,7 @@ export function verifyPreparedPlan(plan: PublishPlan, planBytes: Buffer, root: s
     throw new Error("publish plan content digest changed");
   }
   if (
-    plan.schemaVersion !== 1 ||
+    ![1, 2].includes(plan.schemaVersion) ||
     typeof plan.series !== "string" ||
     plan.category?.id !== plan.series ||
     plan.productionWriteAllowed !== false ||
@@ -78,13 +97,38 @@ export function verifyPreparedPlan(plan: PublishPlan, planBytes: Buffer, root: s
     throw new Error(`invalid or incomplete ${plan.series ?? "release"} publish plan`);
   }
   for (const file of PUBLISHER_SOURCES) {
-    if (plan.sources[publisherSourceKey(file)]?.file !== file) {
+    const source = plan.sources[publisherSourceKey(file)];
+    if (source?.file !== file) {
       throw new Error(`publish plan does not pin the publisher source ${file}`);
     }
+    if (sha256(fs.readFileSync(path.resolve(__dirname, "../../..", file))) !== source.sha256) {
+      throw new Error(`${file}: reviewed source changed after planning`);
+    }
   }
+  if (plan.schemaVersion !== 2) throw new Error("publish plan predates target binding; prepare a fresh plan");
   for (const source of Object.values(plan.sources) as { file: string; sha256: string }[]) {
     if (sha256(fs.readFileSync(path.resolve(root, source.file))) !== source.sha256) {
       throw new Error(`${source.file}: reviewed source changed after planning`);
+    }
+  }
+  if (plan.series === CHUBU01) {
+    const requirePath = (artifact: { bucket: string; storagePath: string }, bucket: string, expected: string) => {
+      if (artifact.bucket !== bucket || artifact.storagePath !== expected) {
+        throw new Error(`Chubu 01 media path differs from the protected release path: ${expected}`);
+      }
+    };
+    requirePath(plan.category.image, "word-images",
+      chubu01ImagePath("category", CHUBU01, plan.category.image.contentSha256));
+    for (const item of plan.entries) {
+      requirePath(item.image, "word-images", chubu01ImagePath("word", item.word.id, item.image.contentSha256));
+      for (const audio of item.headwordAudio) {
+        requirePath(audio, "word-audio", chubu01AudioPath("headword", item.word.id, audio.locale, audio.contentSha256));
+      }
+      for (const example of item.examples) {
+        for (const audio of example.audio) {
+          requirePath(audio, "word-audio", chubu01AudioPath("example", "{exampleId}", audio.locale, audio.contentSha256));
+        }
+      }
     }
   }
   const ids = new Set<string>();

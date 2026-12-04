@@ -96,6 +96,7 @@ export default async function WordDetailPage(props: { params: Promise<{ id: stri
     getCategoriesFromDb(lang, settings.learningDirection),
   ]);
   if (!w) notFound();
+  const wordLanguage = w.targetLanguage ?? (settings.learningDirection === "zh-ja" ? "ja" : "en");
   const cat = cats.find((c) => c.id === w.category);
   const counterpartExamples = (counterpart?.examples ?? [])
     .map((ex) => ({ sentence: learningSentence(ex, counterpart?.targetLanguage), zh: ex.zh }))
@@ -257,7 +258,7 @@ export default async function WordDetailPage(props: { params: Promise<{ id: stri
                   </div>
                 )}
               </div>
-              <PronunciationButton text={w.word} audioUrls={w.audioUrls} size="lg" />
+              <PronunciationButton text={w.word} audioUrls={w.audioUrls} language={wordLanguage} size="lg" />
             </div>
 
             {w.collocations && w.collocations.length > 0 && (
@@ -288,11 +289,11 @@ export default async function WordDetailPage(props: { params: Promise<{ id: stri
               </div>
               <div className="flex flex-col gap-2.5">
                 {w.examples.map((ex, i) => {
-                  const sentence = learningSentence(ex, w.targetLanguage);
+                  const sentence = learningSentence(ex, wordLanguage);
                   return (
                   <div key={i} className="flex items-center gap-3.5 rounded-[18px] bg-white px-4 py-3.5 shadow-soft">
                     <span className="shrink-0">
-                      <PronunciationButton text={sentence} audioUrls={ex.audioUrls} size="sm" />
+                      <PronunciationButton text={sentence} audioUrls={ex.audioUrls} language={wordLanguage} size="sm" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="text-[15px] font-semibold leading-relaxed text-tuji-ink">

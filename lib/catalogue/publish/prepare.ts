@@ -22,6 +22,9 @@ import {
 type Sql = ReturnType<typeof postgres>;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+import { CHUBU01, chubu01AudioPath, chubu01ImagePath } from "../../storage/chubu01-media";
+import { publicObjectUrl } from "../../storage/public-objects";
+
 const locales = ["en-US", "en-GB", "ja-JP"] as const;
 const invariant = (ok: unknown, message: string) => {
   if (!ok) throw new Error(message);
@@ -122,7 +125,12 @@ export async function prepareReleasePlan(
     invariant(!storagePaths.has(key), `duplicate storage object: ${key}`);
     storagePaths.add(key);
   };
-  const categoryImage = verifiedFile(images.categoryImage);
+  const plannedImage = (image: any, kind: "word" | "category", id: string) => {
+    if (series !== CHUBU01) return image;
+    const storagePath = chubu01ImagePath(kind, id, image.contentSha256);
+    return { ...image, bucket: "word-images", storagePath, url: publicObjectUrl("word-images", storagePath) };
+  };
+  const categoryImage = plannedImage(verifiedFile(images.categoryImage), "category", series);
   addPath(categoryImage.bucket, categoryImage.storagePath);
   const usedAudio = new Set<string>();
   const mapAudio = (entry: any, kind: "headword" | "example", slot: number | null, locale: string) => {
@@ -138,9 +146,11 @@ export async function prepareReleasePlan(
     invariant(full.startsWith(`${audioRoot}${path.sep}`), `${key}: invalid audio path`);
     const bytes = fs.readFileSync(full);
     invariant(bytes.length === clip.bytes && sha256(bytes) === clip.sha256, `${key}: audio bytes changed`);
-    const storagePath = kind === "headword"
-      ? `${entry.id}/${locale}/${clip.sha256.slice(0, 20)}.mp3`
-      : `examples/{exampleId}/${locale}/${clip.sha256.slice(0, 20)}.mp3`;
+    const storagePath = series === CHUBU01
+      ? chubu01AudioPath(kind, kind === "headword" ? entry.id : "{exampleId}", locale, clip.sha256)
+      : kind === "headword"
+        ? `${entry.id}/${locale}/${clip.sha256.slice(0, 20)}.mp3`
+        : `examples/{exampleId}/${locale}/${clip.sha256.slice(0, 20)}.mp3`;
     if (kind === "headword") addPath("word-audio", storagePath);
     return {
       kind, ownerKey, wordId: entry.id, ...(slot === null ? {} : { slot, sortOrder: slot }), locale,
@@ -153,9 +163,9 @@ export async function prepareReleasePlan(
     };
   };
   const mapped = entries.map((entry) => {
-    const image = imageById.get(entry.id);
-    invariant(image && image.url === entry.imageUrl, `${entry.id}: image URL differs from candidate`);
-    verifiedFile(image);
+    const reviewedImage = imageById.get(entry.id);
+    invariant(reviewedImage && reviewedImage.url === entry.imageUrl, `${entry.id}: image URL differs from candidate`);
+    const image = plannedImage(verifiedFile(reviewedImage), "word", entry.id);
     addPath(image.bucket, image.storagePath);
     const examples = entry.examples.map((example: any, slot: number) => {
       const en = spans.en[example.en], ja = spans.ja[example.ja];
@@ -176,7 +186,7 @@ export async function prepareReleasePlan(
   invariant(usedAudio.size === audioPlan.jobs.length && Object.keys(audioManifest.generated).length === usedAudio.size, "audio plan/manifest owner coverage mismatch");
   const db = options.database ? await databasePreflight(options.database.sql, options.database.hostFingerprint, series, entries) : null;
   const content = {
-    schemaVersion: 1, series, release: descriptor.release, productionWriteAllowed: false,
+    schemaVersion: 2, series, release: descriptor.release, productionWriteAllowed: false,
     releaseShape: { insertWordIds: entries.map(({ id }) => id), updateWordIds: [] },
     category: {
       ...candidate.category,
@@ -184,6 +194,7 @@ export async function prepareReleasePlan(
       image: { ...categoryImage, uploadRequired: true },
     },
     sources, entries: mapped,
+    databasePreflight: db, storageTarget: options.storageTarget,
     summary: {
       words: entries.length, definitions: entries.reduce((n, entry) => n + entry.definitions.length, 0),
       examples: entries.length * 2, spanSentences: entries.length * 4,
@@ -201,7 +212,6 @@ export async function prepareReleasePlan(
   return {
     ...content, planDigest: digest(content), createdAt: new Date().toISOString(),
     status: db && !db.readyForGuardedApply ? "prepared-with-preflight-conflicts" : "prepared",
-    databasePreflight: db, storageTarget: options.storageTarget,
   };
 }
 

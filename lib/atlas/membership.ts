@@ -1,5 +1,6 @@
 // Three-tier membership: free (非會員) / lifetime (永久會員) / pro.
-// Design: docs/MEMBERSHIP_SERVER_DESIGN.md (tuji monorepo root).
+// Design: tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md — removed from the
+// tuji monorepo; read it there with `git show 1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md`.
 //
 // Two independent sources, never merged into one stored value:
 //   - Pro      — the existing subscription ∪ grant union (resolveEntitlement).

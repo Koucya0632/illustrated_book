@@ -1,5 +1,5 @@
 // Which 自製圖鑑 items are locked because the account is over its slot cap
-// (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §4). Pure, so the rule is testable.
+// (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §4). Pure, so the rule is testable.
 //
 // Decided 2026-09-27: keep the most recent N automatically, lock the rest,
 // delete nothing; a picker for "which N" waits until someone actually exceeds

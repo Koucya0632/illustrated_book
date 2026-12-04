@@ -1,5 +1,5 @@
 // Pins how an App Store lifetime (non-consumable) transaction is written
-// (docs/MEMBERSHIP_SERVER_DESIGN.md §5, phase 2).
+// (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §5, phase 2).
 //
 // THE RED LINES:
 //   - A product we don't recognise is never written anywhere. The old mapper

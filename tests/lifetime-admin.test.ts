@@ -1,4 +1,4 @@
-// Pins the operator side of 永久權益 (docs/MEMBERSHIP_SERVER_DESIGN.md §7,
+// Pins the operator side of 永久權益 (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §7,
 // phase 4). Static, like the migrate tests: these paths only run against the
 // production database.
 //

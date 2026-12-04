@@ -1,4 +1,4 @@
-// Pins the three-tier membership rule (docs/MEMBERSHIP_SERVER_DESIGN.md §2–3).
+// Pins the three-tier membership rule (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §2–3).
 //
 // Pro and lifetime are independent sources that are never merged: Pro wins
 // while live, lifetime is what's left when Pro ends, and nothing needs to be

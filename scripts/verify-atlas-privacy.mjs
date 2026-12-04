@@ -37,7 +37,6 @@ function tableDefinition(sql, table) {
 }
 
 const migrate = read("scripts/migrate.ts");
-const docs = read("../docs/CUSTOM_ATLAS_TECH_PLAN.md");
 
 const ownerTables = [
   "user_atlas_images",
@@ -76,11 +75,6 @@ check(
   migrate.includes("CREATE TABLE IF NOT EXISTS atlas_item_grants"),
   "atlas_item_grants sharing table missing",
 );
-check(
-  docs.includes("atlas_item_grants") && !docs.includes("user_atlas_item_grants"),
-  "plan docs must describe atlas_item_grants, not user_atlas_item_grants",
-);
-
 check(
   migrate.includes("CREATE TABLE IF NOT EXISTS atlas_public_items") &&
     migrate.includes("CREATE POLICY atlas_public_items_public_read"),

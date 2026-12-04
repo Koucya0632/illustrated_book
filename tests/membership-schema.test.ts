@@ -1,5 +1,5 @@
 // Pins the phase-1 membership schema in scripts/migrate.ts
-// (docs/MEMBERSHIP_SERVER_DESIGN.md §2). Static, like the other migrate tests:
+// (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §2). Static, like the other migrate tests:
 // the DDL only ever runs in a production deploy, so a regression here would
 // otherwise surface as a failed deploy or a silently-missing column.
 

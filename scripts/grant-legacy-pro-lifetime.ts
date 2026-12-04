@@ -1,4 +1,4 @@
-// Cutover step (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §8): every account
+// Cutover step (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §8): every account
 // whose Pro is LIVE at the switch gets a 永久權益 for free, source 'legacy_pro'.
 //
 //   npx tsx --env-file=.env.local scripts/grant-legacy-pro-lifetime.ts            # dry run

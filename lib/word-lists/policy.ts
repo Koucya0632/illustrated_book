@@ -1,4 +1,4 @@
-// 個人詞表 — who may do what (docs/MEMBERSHIP_TIER_STATUS.md §6 1.1).
+// 個人詞表 — who may do what (tuji@1b8fac93:docs/MEMBERSHIP_TIER_STATUS.md §6 1.1).
 //
 // Pure, so every rule here is tested by calling it. The routes ask these and
 // only these; the client shows what the server answers.

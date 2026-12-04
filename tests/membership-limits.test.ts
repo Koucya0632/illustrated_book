@@ -1,9 +1,9 @@
-// Pins the limits table and the policy switch (docs/MEMBERSHIP_SERVER_DESIGN.md
+// Pins the limits table and the policy switch (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md
 // §4, phase 3).
 //
 // THE RED LINE: flipping MEMBERSHIP_POLICY is the cutover, so v1 must be
 // byte-for-byte the limits that shipped before the three tiers existed, and
-// v2 must be exactly what docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §0 promises
+// v2 must be exactly what tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §0 promises
 // publicly (0/20/300 slots, 0/10/200 ordinary, 0/0/30 precision).
 
 import assert from "node:assert/strict";

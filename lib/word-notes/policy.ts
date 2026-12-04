@@ -1,4 +1,4 @@
-// 個人筆記 — who may do what (docs/MEMBERSHIP_TIER_STATUS.md §6 1.2).
+// 個人筆記 — who may do what (tuji@1b8fac93:docs/MEMBERSHIP_TIER_STATUS.md §6 1.2).
 //
 // THE RULES:
 //   - v1: the feature does not exist (new member benefits are v2-only).

@@ -1,6 +1,6 @@
 // Atlas membership entitlement + usage + enforcement. Server is the authority:
 // the client mirrors this for UI but every write path re-checks here.
-// Model mirrors docs/ATLAS_PRICING_PLAN.md. Production runs MEMBERSHIP_POLICY=v2
+// Model mirrors tuji@1b8fac93:docs/ATLAS_PRICING_PLAN.md. Production runs MEMBERSHIP_POLICY=v2
 // (three tiers: free / lifetime / pro) since 2026-09-29; v1 is the rollback.
 // Numbers live only in lib/atlas/membership-limits.ts:
 //   - atlasSlotsLimit:            capacity — enforced at confirm
@@ -88,7 +88,7 @@ export interface AtlasEntitlementSnapshot {
   subscriptionExpiresAt: string | null;
   usage: AtlasUsage;
   /**
-   * Three-tier view (docs/MEMBERSHIP_SERVER_DESIGN.md §6). `plan` above keeps
+   * Three-tier view (tuji@1b8fac93:docs/MEMBERSHIP_SERVER_DESIGN.md §6). `plan` above keeps
    * its old meaning — "pro" only while Pro is live — so released clients see
    * exactly what they saw before.
    */

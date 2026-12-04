@@ -23,7 +23,8 @@ const config: Config = {
 
         // ── Tuji · 紙與墨 (Paper & Ink) ──
         // Ported from tuji-ios Tuji/Core/Theme/TujiColor.swift, which is the
-        // source of truth — NOT docs/Tuji-redesign/B-Token定義.md, which still
+        // source of truth — NOT the redesign token spec
+        // (tuji@1b8fac93:docs/Tuji-redesign/B-Token定義.md), which still
         // assigns 積累 to teal. The app shipped mist blue for 積累 and added a
         // cocoa supporting ground; both differ from that doc.
         //

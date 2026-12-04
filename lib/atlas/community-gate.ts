@@ -1,4 +1,4 @@
-// 物見 write gate (docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §5). Under policy v2
+// 物見 write gate (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md §5). Under policy v2
 // a signed-in non-member may read published collections and items but not
 // save, learn, create, edit, upload, submit or publish. Deleting / withdrawing
 // their OWN work, reporting and blocking stay open — those routes never call

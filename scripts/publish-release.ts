@@ -21,8 +21,7 @@ import {
   publishRelease,
   type PublishRequest,
 } from "../lib/catalogue/publish/publish";
-import { currentStorageTargetFingerprint, liveStoragePort } from "../lib/catalogue/publish/storage";
-import { assertWriterConfigured, writeBackend } from "../lib/storage/public-writer";
+import { storageTarget, liveStoragePort } from "../lib/catalogue/publish/storage";
 
 function argument(name: string): string | null {
   const index = process.argv.indexOf(name);
@@ -46,9 +45,8 @@ async function main() {
   const planFile = path.resolve(root, argument("--plan") ?? path.join(descriptor.prepDirectory, "publish-plan.json"));
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) throw new Error("missing DATABASE_URL");
-  // Apply and dry run need a usable writer. Rollback is database-only and must
-  // stay recoverable while Storage credentials are down.
-  if (!rollbackFile) assertWriterConfigured();
+  const storageEnv = { ...process.env };
+  const target = storageTarget(storageEnv);
   const confirmHost = argument("--confirm-host");
   const confirmStorage = argument("--confirm-storage");
   const request: PublishRequest = rollbackFile
@@ -58,19 +56,24 @@ async function main() {
       : { mode: "dry-run" };
 
   const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const lockSql = request.mode === "dry-run" ? undefined : postgres(databaseUrl, {
+    ssl: "require", prepare: false, max: 1, idle_timeout: 0, max_lifetime: null,
+  });
   try {
     await publishRelease(planFile, request, {
       sql,
-      storage: liveStoragePort(),
+      lockSql,
+      storage: liveStoragePort(storageEnv),
       root,
+      expectedRelease: descriptor.release,
       target: {
         hostFingerprint: databaseHostFingerprint(databaseUrl),
-        storageBackend: writeBackend(),
-        storageFingerprint: currentStorageTargetFingerprint(),
+        storageBackend: target.backend,
+        storageFingerprint: target.fingerprint,
       },
     });
   } finally {
-    await sql.end();
+    await Promise.all([sql.end(), lockSql?.end()]);
   }
 }
 

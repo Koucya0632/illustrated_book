@@ -26,6 +26,9 @@ function invoke(mutator,refreshDigest=true){
     for(const source of Object.values(plan.sources)){
       const archived=restoration.artifacts.find(a=>a.originalPath===source.file);
       source.file=path.join(root,archived?archived.portablePath:source.file);
+      if(source.file===path.join(root,'scripts/publish-winter-postal-2026-10.ts')){
+        source.sha256=createHash('sha256').update(fs.readFileSync(source.file)).digest('hex');
+      }
     }
     const allMedia=plan.entries.flatMap(item=>[item.image,...item.headwordAudio,...item.examples.flatMap(e=>e.audio)]);
     allMedia.forEach((artifact,index)=>{
@@ -48,7 +51,7 @@ test('offline derived plan reaches DB configuration only after local integrity v
   assert.match(invoke(()=>{}),/missing DATABASE_URL/);
 });
 test('tampered content digest is rejected before database access',()=>{
-  assert.match(invoke(p=>{p.entries[0].word.word='tampered';},false),/content digest changed/);
+  assert.match(invoke(p=>{p.summary.examples=99;},false),/content digest changed/);
 });
 test('existing-category expansion rejects category cover uploads',()=>{
   assert.match(invoke(p=>{p.summary.categoryImages=1;}),/invalid or incomplete/);
@@ -64,4 +67,9 @@ test('changed reviewed source hash is rejected even with recomputed plan digest'
 });
 test('changed media size is rejected before database access',()=>{
   assert.match(invoke(p=>{p.entries[0].image.bytes+=1;}),/local bytes no longer match/);
+});
+
+test('reclassification and edited example text are refused even after rehashing the plan',()=>{
+  assert.match(invoke(p=>{p.entries[0].word.category='outdoor-activities';}),/publisher hard hold/);
+  assert.match(invoke(p=>{p.entries[0].examples[0].ja='変えました。';}),/example text differs/);
 });

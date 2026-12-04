@@ -1,3 +1,4 @@
+import { isHeldCatalogueScope } from "../release-hold";
 import { findRelease } from "../releases";
 
 /** Where one release's reviewed inputs and working files live. Every path is
@@ -68,6 +69,9 @@ export function publishDescriptor(releaseId: string): ReleasePublishDescriptor {
     throw new Error(
       `${releaseId}: not a shared-publisher release (it has its own frozen publisher script)`,
     );
+  }
+  if (isHeldCatalogueScope(release.id) || isHeldCatalogueScope(release.category)) {
+    throw new Error(`${releaseId}: publisher hard hold is active`);
   }
   if (release.expandsLiveTopic) {
     throw new Error(`${releaseId}: the shared publisher opens a new topic; it cannot expand a live one`);

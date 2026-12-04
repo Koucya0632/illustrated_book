@@ -9,6 +9,7 @@
 // The CLI (scripts/publish-release.ts) supplies the database, Storage and the
 // target fingerprints; tests supply a throwaway Postgres and in-memory Storage.
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
@@ -22,7 +23,8 @@ import {
   resolveDraftExampleIds,
   rollbackDatabase,
 } from "./database";
-import { sameValue, sha256, verifyPreparedPlan, type PublishPlan } from "./plan";
+import { loadSharedPlan } from "./publication-scope";
+import { sameValue, sha256 } from "./plan";
 import {
   buildStorageObjects,
   stageStorage,
@@ -79,10 +81,13 @@ export type PublishRequest =
 
 export type PublishDeps = {
   sql: Sql;
+  /** Dedicated connection for the session-level publication lock. */
+  lockSql?: Sql;
   storage: StoragePort;
   target: PublishTarget;
   /** Repository root every plan path is relative to. */
   root: string;
+  expectedRelease?: string;
   log?: (line: string) => void;
 };
 
@@ -108,9 +113,25 @@ function readJson<T>(file: string): T {
 
 function writeJsonAtomic(file: string, value: unknown) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temporary = `${file}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  fs.renameSync(temporary, file);
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    const fd = fs.openSync(temporary, "wx", 0o600);
+    try {
+      fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temporary, file);
+    const directory = fs.openSync(path.dirname(file), "r");
+    try {
+      fs.fsyncSync(directory);
+    } finally {
+      fs.closeSync(directory);
+    }
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
 }
 
 function assertWriteConfirmation(
@@ -127,28 +148,58 @@ function assertWriteConfirmation(
   }
 }
 
-/** Load and verify a plan file. Anything it pins — reviewed sources, local
- * media, the publisher's own code — must be unchanged since preparation. */
-export function loadPlan(planFile: string, root: string) {
-  const planBytes = fs.readFileSync(planFile);
-  const plan = JSON.parse(planBytes.toString("utf8")) as PublishPlan;
-  const { planSha256 } = verifyPreparedPlan(plan, planBytes, root);
-  return { plan, planSha256 };
+/** Load and verify against the catalogue and the code that will run it. */
+export const loadPlan = loadSharedPlan;
+
+const activeLockClients = new WeakSet<Sql>();
+
+export async function publishRelease(planFile: string, request: PublishRequest, deps: PublishDeps): Promise<PublishOutcome> {
+  const admission = loadPlan(planFile, deps.root, deps.expectedRelease);
+  if (admission.plan.databasePreflight?.databaseHostFingerprint !== deps.target.hostFingerprint ||
+      admission.plan.storageTarget?.fingerprint !== deps.target.storageFingerprint) {
+    throw new Error("publish plan targets differ from its reviewed database or physical Storage preflight");
+  }
+  if (request.mode === "dry-run") return executeRelease(planFile, request, deps, admission, async () => {});
+  const { lockSql, sql } = deps;
+  if (!lockSql || lockSql === sql || lockSql.options.max !== 1) {
+    throw new Error("publisher requires a dedicated single-connection database lock client");
+  }
+  if (activeLockClients.has(lockSql)) throw new Error("release is locked by another publisher");
+  activeLockClients.add(lockSql);
+  // The pool can reconnect safely. Recheck the backend PID and lock after reconnect.
+  const connection = lockSql;
+  try {
+    const [lock] = await connection`SELECT pg_try_advisory_lock(hashtext('tuji-release-journal'), hashtext(${admission.plan.series})) AS held,
+      pg_backend_pid() AS pid`;
+    if (!lock.held) throw new Error("release is locked by another publisher");
+    try {
+      const assertHeld = async () => {
+        const [state] = await connection`SELECT pg_backend_pid() AS pid, EXISTS (
+          SELECT 1 FROM pg_locks WHERE locktype='advisory' AND pid=pg_backend_pid() AND granted
+            AND classid=(hashtext('tuji-release-journal')::bigint & 4294967295)::oid
+            AND objid=(hashtext(${admission.plan.series})::bigint & 4294967295)::oid AND objsubid=2
+        ) AS held`;
+        if (state.pid !== lock.pid || !state.held) throw new Error("publisher journal lock was lost");
+      };
+      return await executeRelease(planFile, request, deps, admission, assertHeld);
+    } finally {
+      await connection`SELECT pg_advisory_unlock(hashtext('tuji-release-journal'), hashtext(${admission.plan.series}))`;
+    }
+  } finally {
+    activeLockClients.delete(lockSql);
+  }
 }
 
-export async function publishRelease(
+async function executeRelease(
   planFile: string,
   request: PublishRequest,
   deps: PublishDeps,
+  { plan, planSha256, journalDirectory }: ReturnType<typeof loadPlan>,
+  assertHeld: () => Promise<void>,
 ): Promise<PublishOutcome> {
   const { sql, storage, target, root } = deps;
   const relative = (file: string) => path.relative(root, file).split(path.sep).join("/");
-  const { plan, planSha256 } = loadPlan(planFile, root);
   const log = (line: string) => (deps.log ?? console.log)(`[${plan.series}:publish] ${line}`);
-  if (plan.databasePreflight?.databaseHostFingerprint !== target.hostFingerprint ||
-      plan.storageTarget?.fingerprint !== target.storageFingerprint) {
-    throw new Error("publish plan targets differ from its reviewed database or physical Storage preflight");
-  }
 
   if (request.mode === "rollback") {
     const manifestFile = path.resolve(root, request.manifest);
@@ -174,12 +225,16 @@ export async function publishRelease(
     ].includes(manifest.status)) {
       throw new Error(`rollback refused from manifest status ${manifest.status}`);
     }
-    if (sha256(fs.readFileSync(planFile)) !== manifest.planSha256) {
+    if (planSha256 !== manifest.planSha256) {
       throw new Error("rollback refused: publish plan digest changed");
     }
+    const journal = async () => {
+      await assertHeld();
+      writeJsonAtomic(manifestFile, manifest);
+    };
     manifest.status = "rolling-back";
     manifest.updatedAt = new Date().toISOString();
-    writeJsonAtomic(manifestFile, manifest);
+    await journal();
     try {
       await rollbackDatabase(sql, plan, manifest);
       // Immutable content-addressed objects are intentionally retained. Their
@@ -188,7 +243,7 @@ export async function publishRelease(
       manifest.status = "rolled-back-storage-retained";
       manifest.rolledBackAt = new Date().toISOString();
       manifest.updatedAt = manifest.rolledBackAt;
-      writeJsonAtomic(manifestFile, manifest);
+      await journal();
       log(
         `rolled back ${plan.entries.length} words; ` +
           `${manifest.storageObjects.filter(({ uploadedByRun }) => uploadedByRun).length} ` +
@@ -199,7 +254,7 @@ export async function publishRelease(
       manifest.status = "rollback-failed";
       manifest.failure = error instanceof Error ? error.message : String(error);
       manifest.updatedAt = new Date().toISOString();
-      writeJsonAtomic(manifestFile, manifest);
+      await journal();
       throw error;
     }
   }
@@ -243,7 +298,7 @@ export async function publishRelease(
 
   assertWriteConfirmation(request.confirmHost, request.confirmStorage, target.hostFingerprint, target.storageFingerprint);
   const resumeFile = request.resume ? path.resolve(root, request.resume) : null;
-  const directory = path.dirname(planFile);
+  const directory = journalDirectory;
   if (!resumeFile) {
     // An interrupted Storage phase may leave no database rows. It must still
     // resume its original journal rather than reserve a second set of IDs.
@@ -274,7 +329,7 @@ export async function publishRelease(
   }
   const manifestFile = resumeFile ?? path.join(
     directory,
-    `apply-manifest-${new Date().toISOString().replace(/[:.]/g, "-")}.json`,
+    `apply-manifest-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.json`,
   );
   const manifest: ApplyManifest = prior ?? {
     schemaVersion: 1,
@@ -292,7 +347,10 @@ export async function publishRelease(
     resolvedExampleIds: {},
     storageObjects: [],
   };
-  const journal = () => writeJsonAtomic(manifestFile, manifest);
+  const journal = async () => {
+    await assertHeld();
+    writeJsonAtomic(manifestFile, manifest);
+  };
   if (prior) {
     if (manifest.databaseHostFingerprint !== target.hostFingerprint) {
       throw new Error("resume manifest belongs to a different logical database");
@@ -310,10 +368,11 @@ export async function publishRelease(
       throw new Error(`resume refused from manifest status ${manifest.status}`);
     }
   } else {
-    journal();
+    await journal();
   }
   try {
     if (preflight.newSeries && Object.keys(manifest.resolvedExampleIds).length === 0) {
+      await assertHeld();
       manifest.resolvedExampleIds = await reserveExampleIds(sql, plan);
     } else if (preflight.alreadyPublished) {
       const resolved = await resolveDraftExampleIds(sql, plan);
@@ -342,31 +401,40 @@ export async function publishRelease(
       manifest.failure = undefined;
       manifest.appliedAt ??= new Date().toISOString();
       manifest.updatedAt = new Date().toISOString();
-      journal();
+      await journal();
       log(`recovered completed publication; manifest: ${relative(manifestFile)}`);
       return { mode: "apply", status: manifest.status, manifestFile, preflight: summary };
     }
     manifest.status = "ids-reserved";
     manifest.failure = undefined;
     manifest.updatedAt = new Date().toISOString();
-    journal();
+    await journal();
     await stageStorage(storage, root, manifest, journal, log);
     await verifyAllRemoteObjects(storage, manifest.storageObjects);
+    await assertHeld();
     await sql.begin(async (tx) => {
+      const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('tuji-release-publisher'), hashtext(${plan.series})) AS held`;
+      if (!lock.held) throw new Error("release is locked by another database transaction");
+      const current = await inspectDatabase(tx as unknown as Sql, plan);
+      if (!current.newSeries || !current.writeReady ||
+          !sameValue(current.category, manifest.categoryBefore)) {
+        throw new Error("database before-state changed after Storage staging");
+      }
       await insertDraftContent(tx, plan, manifest.resolvedExampleIds);
       await publishDraft(tx, plan, manifest);
+      await assertHeld();
     });
     manifest.status = "applied";
     manifest.appliedAt = new Date().toISOString();
     manifest.updatedAt = manifest.appliedAt;
-    journal();
+    await journal();
     log(`published ${plan.summary.words} words; manifest: ${relative(manifestFile)}`);
     return { mode: "apply", status: manifest.status, manifestFile, preflight: summary };
   } catch (error) {
     manifest.status = "failed";
     manifest.failure = error instanceof Error ? error.message : String(error);
     manifest.updatedAt = new Date().toISOString();
-    journal();
+    await journal();
     throw new Error(`${manifest.failure}; recovery manifest: ${relative(manifestFile)}`);
   }
 }

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import postgres from "postgres";
 import { createHash } from "node:crypto";
 import { digest } from "./plan";
-import { insertDraftContent, publishDraft, reserveExampleIds, assertStoredContentMatchesPlan } from "./database";
+import { australiaFixtureRows, assertStoredContentMatchesPlan } from "./database";
 import type { prepareAustralianPlan } from "./australia-plan";
 import type { AustraliaDatabasePort, AustraliaManifest } from "./australia-journal";
 import { SPANS_VERSION } from "../../example-spans";
@@ -14,7 +14,7 @@ import { assertAustraliaTestOwnership } from "./australia-ownership-test";
 
 type Plan = ReturnType<typeof prepareAustralianPlan>;
 type Sql = ReturnType<typeof postgres>;
-type Tx = Parameters<typeof insertDraftContent>[0];
+type Tx = postgres.TransactionSql;
 // Exact stored rows and candidate formats are verified at runtime.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Json = any;
@@ -197,11 +197,12 @@ async function committedMatchesInTransaction(tx: Tx, plan: Plan, manifest: Austr
 
 export function createAustralianTestDatabaseAdapter(sql: Sql, databaseUrl: string, ownership?: { assertTransaction(tx: Tx, manifest: AustraliaManifest): Promise<void> }, hooks?: { afterFinalOwnershipCheck?: () => Promise<void> }): AustraliaDatabasePort {
   checkIsolatedClient(sql, databaseUrl);
+  const fixtureRows = australiaFixtureRows(sql);
   return {
     async preflight(plan) { return sql.begin("read only",async(tx)=>{const r=await inspect(tx,plan);return {ready:r.ready,problems:r.problems,beforeStateDigest:r.beforeStateDigest};}); },
     async reserveExampleIds(plan){
       const fake={entries:plan.newWordIds.map((id)=>({examples:[{ownerKey:`${id}:0`},{ownerKey:`${id}:1`}] }))};
-      return reserveExampleIds(sql,fake);
+      return fixtureRows.reserveExampleIds(fake);
     },
     async committedMatches(plan,manifest){
       return sql.begin(async(tx)=>committedMatchesInTransaction(tx,plan,manifest));
@@ -209,7 +210,7 @@ export function createAustralianTestDatabaseAdapter(sql: Sql, databaseUrl: strin
     async applyAtomic(plan,manifest){
       check(ownership, 'isolated transaction ownership is required');
       assertAustraliaTestOwnership(ownership,sql);
-      await sql.begin("isolation level serializable",async(tx)=>{
+      await fixtureRows.begin(async(tx, rows)=>{
         await tx`SELECT pg_advisory_xact_lock(hashtext('tuji-australia-atlas-publisher'))`;
         await ownership.assertTransaction(tx,manifest);
         const before=await inspect(tx,plan);check(before.ready&&before.beforeStateDigest===manifest.beforeStateDigest,`database before-state changed: ${before.problems.join('; ')}`);
@@ -224,7 +225,7 @@ export function createAustralianTestDatabaseAdapter(sql: Sql, databaseUrl: strin
           const row=plan.categoryAssignments[entry.id]===c.id ? housingRow : before.categories.find((v)=>v.id===plan.categoryAssignments[entry.id]);check(row,`${entry.id}: missing category`);
           return makeCommonPlan(plan,entry,row);
         });
-        for(const sub of subplans) await insertDraftContent(tx,sub,manifest.resolvedExampleIds);
+        for(const sub of subplans) await rows.insertDraft(sub,manifest.resolvedExampleIds);
         // The shared writer links spans against terms currently in the DB.
         // With multiple subplans, later candidates now exist too; reconcile
         // only newly inserted sentence spans against the complete catalogue.
@@ -237,7 +238,7 @@ export function createAustralianTestDatabaseAdapter(sql: Sql, databaseUrl: strin
         for(const sub of subplans) {
           const wordId=sub.entries[0].word.id;
           const ids=Object.fromEntries([0,1].map((slot)=>[`${wordId}:${slot}`,manifest.resolvedExampleIds[`${wordId}:${slot}`]]));
-          await publishDraft(tx,sub,{...manifest,resolvedExampleIds:ids,series:sub.series,categoryExistedBefore:true,categoryBefore:null} as never);
+          await rows.publish(sub,{...manifest,resolvedExampleIds:ids,series:sub.series,categoryExistedBefore:true,categoryBefore:null} as never);
         }
         const data=pkg(plan);
         for(const row of data.opalRegionalCandidate.spans){

@@ -10,6 +10,7 @@
 // state is read once per sync and reused, since nothing here can publish a
 // guarded word.
 
+import { isHeldCatalogueScope } from "./release-hold";
 import type { Category, Word } from "@/types";
 import { applyMainWordCorrections } from "../main-word-corrections";
 import {
@@ -134,7 +135,7 @@ export function createCatalogueSync(
       const state = await readGuardState();
       const { categories } = catalogue;
       for (const c of categories) {
-        if (state.get(c.id) === false) continue;
+        if (isHeldCatalogueScope(c.id) || state.get(c.id) === false) continue;
         await sql`
           INSERT INTO categories
             (id, name, name_zh, emoji, description, description_en, color, image_url, sort_order)

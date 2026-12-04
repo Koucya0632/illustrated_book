@@ -9,8 +9,8 @@ import { publicObjectUrl } from "../../storage/public-objects";
 import {
   listPublicObjects,
   putPublicObject,
-  writeBackend,
 } from "../../storage/public-writer";
+import { r2PublisherStorage, r2PublisherTarget } from "./r2-storage";
 import { sha256, type PublishPlan } from "./plan";
 
 export type ReleaseBucket = "word-images" | "word-audio";
@@ -41,13 +41,14 @@ export type StoragePort = {
 };
 
 /** Production Storage: the configured public writer and the public CDN. */
-export function liveStoragePort(): StoragePort {
+export function liveStoragePort(env: NodeJS.ProcessEnv = process.env): StoragePort {
+  if (env.NEXT_PUBLIC_ASSET_BASE_URL) return r2PublisherStorage(env);
   return {
     list: (bucket) => listPublicObjects(bucket, ""),
     put: (bucket, storagePath, bytes, contentType) =>
       putPublicObject(bucket, storagePath, bytes, { contentType, upsert: false, requireAbsent: true }),
     async fetch(url) {
-      const response = await fetch(url, { cache: "no-store" });
+      const response = await fetch(url, { cache: "no-store", redirect: "error" });
       return {
         status: response.status,
         contentType: response.headers.get("content-type"),
@@ -60,33 +61,10 @@ export function liveStoragePort(): StoragePort {
 /** Identity of the physical Storage target, without credentials. A plan and
  * an apply manifest record it; a run against another target is refused. */
 export function storageTarget(env: NodeJS.ProcessEnv = process.env) {
-  const backend = env.R2_ACCOUNT_ID ? "r2" : "unconfigured";
-  return {
-    backend,
-    bucket: env.R2_BUCKET ?? null,
-    endpoint: env.R2_ENDPOINT ?? null,
-    publicBase: env.NEXT_PUBLIC_ASSET_BASE_URL ?? null,
-    fingerprint: currentStorageTargetFingerprint(env, backend === "r2" ? "r2" : "supabase"),
-  };
-}
-
-export function currentStorageTargetFingerprint(
-  env: NodeJS.ProcessEnv = process.env,
-  backend: "r2" | "supabase" = writeBackend(),
-): string {
-  const identity = backend === "r2"
-    ? {
-        backend,
-        accountId: env.R2_ACCOUNT_ID ?? "",
-        bucket: env.R2_BUCKET ?? "",
-        endpoint: env.R2_ENDPOINT ?? "",
-        publicBase: env.NEXT_PUBLIC_ASSET_BASE_URL ?? "",
-      }
-    : {
-        backend,
-        supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL ?? "",
-      };
-  return sha256(JSON.stringify(identity)).slice(0, 12);
+  const identity = env.NEXT_PUBLIC_ASSET_BASE_URL
+    ? r2PublisherTarget(env)
+    : { backend: "supabase" as const, supabaseUrl: env.NEXT_PUBLIC_SUPABASE_URL ?? "" };
+  return { ...identity, fingerprint: sha256(JSON.stringify(identity)).slice(0, 12) };
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -154,7 +132,7 @@ export async function stageStorage(
   storage: StoragePort,
   root: string,
   manifest: { status: string; updatedAt: string; storageObjects: StorageObjectPlan[] },
-  journal: () => void,
+  journal: () => void | Promise<void>,
   log: (line: string) => void,
 ) {
   const existingByBucket = new Map<ReleaseBucket, Set<string>>([
@@ -163,7 +141,7 @@ export async function stageStorage(
   ]);
   manifest.status = "uploading";
   manifest.updatedAt = new Date().toISOString();
-  journal();
+  await journal();
   for (const [index, object] of manifest.storageObjects.entries()) {
     if (object.verified) {
       await verifyRemoteObject(storage, object);
@@ -183,7 +161,7 @@ export async function stageStorage(
       object.existedBefore = false;
       object.uploadIntent = true;
       manifest.updatedAt = new Date().toISOString();
-      journal();
+      await journal();
       try {
         const url = await storage.put(
           object.bucket,
@@ -207,12 +185,12 @@ export async function stageStorage(
     }
     object.verified = true;
     manifest.updatedAt = new Date().toISOString();
-    journal();
+    await journal();
     if ((index + 1) % 25 === 0 || index + 1 === manifest.storageObjects.length) {
       log(`Storage ${index + 1}/${manifest.storageObjects.length}`);
     }
   }
   manifest.status = "uploaded";
   manifest.updatedAt = new Date().toISOString();
-  journal();
+  await journal();
 }

@@ -176,7 +176,7 @@ export async function prepareReleasePlan(
   invariant(usedAudio.size === audioPlan.jobs.length && Object.keys(audioManifest.generated).length === usedAudio.size, "audio plan/manifest owner coverage mismatch");
   const db = options.database ? await databasePreflight(options.database.sql, options.database.hostFingerprint, series, entries) : null;
   const content = {
-    schemaVersion: 1, series, release: descriptor.release, productionWriteAllowed: false,
+    schemaVersion: 2, series, release: descriptor.release, productionWriteAllowed: false,
     releaseShape: { insertWordIds: entries.map(({ id }) => id), updateWordIds: [] },
     category: {
       ...candidate.category,
@@ -184,6 +184,7 @@ export async function prepareReleasePlan(
       image: { ...categoryImage, uploadRequired: true },
     },
     sources, entries: mapped,
+    databasePreflight: db, storageTarget: options.storageTarget,
     summary: {
       words: entries.length, definitions: entries.reduce((n, entry) => n + entry.definitions.length, 0),
       examples: entries.length * 2, spanSentences: entries.length * 4,
@@ -201,7 +202,6 @@ export async function prepareReleasePlan(
   return {
     ...content, planDigest: digest(content), createdAt: new Date().toISOString(),
     status: db && !db.readyForGuardedApply ? "prepared-with-preflight-conflicts" : "prepared",
-    databasePreflight: db, storageTarget: options.storageTarget,
   };
 }
 

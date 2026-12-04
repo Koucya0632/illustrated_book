@@ -1,3 +1,4 @@
+import { isHeldCatalogueScope } from "./catalogue/release-hold";
 import type { Category } from "@/types";
 import { GUARDED_CATEGORY_IDS, RELEASE_CATEGORY_RECORDS } from "./catalogue/releases";
 
@@ -275,7 +276,7 @@ export const categories: Category[] = [
 // establish that a guarded one-time series has completed publication, so keep
 // its category hidden along with its guarded words.
 export const publicFallbackCategories: Category[] = categories.filter(
-  (category) => !GUARDED_CATEGORY_IDS.has(category.id),
+  (category) => !GUARDED_CATEGORY_IDS.has(category.id) && !isHeldCatalogueScope(category.id),
 );
 
 export const getCategory = (id: string): Category | undefined =>

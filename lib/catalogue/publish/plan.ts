@@ -15,8 +15,19 @@ export type PublishPlan = any;
  * that applies a plan is the code that was there when it was reviewed. */
 export const PUBLISHER_SOURCES = [
   "lib/catalogue/publish/plan.ts",
+  "lib/catalogue/releases.ts",
+  "lib/catalogue/release-hold.ts",
+  "lib/catalogue/series.ts",
+  "lib/catalogue/publish/descriptor.ts",
+  "lib/catalogue/publish/prepare.ts",
+  "lib/catalogue/publish/publication-scope.ts",
+  "lib/storage/public-objects.ts",
+  "lib/storage/public-writer.ts",
+  "lib/storage/r2-rest.ts",
+  "scripts/prepare-release-plan.ts",
   "lib/catalogue/publish/database.ts",
   "lib/catalogue/publish/storage.ts",
+  "lib/catalogue/publish/r2-storage.ts",
   "lib/catalogue/publish/publish.ts",
   "scripts/publish-release.ts",
 ] as const;
@@ -51,7 +62,7 @@ export function sameValue(left: unknown, right: unknown): boolean {
 export function planContent(plan: PublishPlan) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { planDigest, createdAt, status, databasePreflight, storageTarget, ...content } = plan;
-  return content;
+  return plan.schemaVersion === 2 ? { ...content, databasePreflight, storageTarget } : content;
 }
 
 /** Refuse a plan whose content, pinned sources, publisher code or local media
@@ -61,7 +72,7 @@ export function verifyPreparedPlan(plan: PublishPlan, planBytes: Buffer, root: s
     throw new Error("publish plan content digest changed");
   }
   if (
-    plan.schemaVersion !== 1 ||
+    ![1, 2].includes(plan.schemaVersion) ||
     typeof plan.series !== "string" ||
     plan.category?.id !== plan.series ||
     plan.productionWriteAllowed !== false ||
@@ -78,10 +89,15 @@ export function verifyPreparedPlan(plan: PublishPlan, planBytes: Buffer, root: s
     throw new Error(`invalid or incomplete ${plan.series ?? "release"} publish plan`);
   }
   for (const file of PUBLISHER_SOURCES) {
-    if (plan.sources[publisherSourceKey(file)]?.file !== file) {
+    const source = plan.sources[publisherSourceKey(file)];
+    if (source?.file !== file) {
       throw new Error(`publish plan does not pin the publisher source ${file}`);
     }
+    if (sha256(fs.readFileSync(path.resolve(__dirname, "../../..", file))) !== source.sha256) {
+      throw new Error(`${file}: reviewed source changed after planning`);
+    }
   }
+  if (plan.schemaVersion !== 2) throw new Error("publish plan predates target binding; prepare a fresh plan");
   for (const source of Object.values(plan.sources) as { file: string; sha256: string }[]) {
     if (sha256(fs.readFileSync(path.resolve(root, source.file))) !== source.sha256) {
       throw new Error(`${source.file}: reviewed source changed after planning`);

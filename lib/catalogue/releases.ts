@@ -19,6 +19,7 @@
 // Server only in practice (it imports every candidate file); nothing in a
 // client bundle may import it.
 
+import { isHeldCatalogueScope } from "./release-hold";
 import type { Category } from "@/types";
 import type { MainWordCorrection } from "../main-word-corrections";
 import type { MainWordExamplePair } from "../main-word-example-pairs";
@@ -343,7 +344,8 @@ export const GUARDED_WORD_IDS: ReadonlySet<string> = new Set(
 /** A word belongs to a guarded release by plan or by topic. Either way only its
  * dedicated publisher may write it, and the static fallback must not show it. */
 export function isGuardedWord(word: { id: string; category: string }): boolean {
-  return GUARDED_WORD_IDS.has(word.id) || GUARDED_CATEGORY_IDS.has(word.category);
+  return GUARDED_WORD_IDS.has(word.id) || GUARDED_CATEGORY_IDS.has(word.category) ||
+    isHeldCatalogueScope(word.id) || isHeldCatalogueScope(word.category);
 }
 
 /** Which guarded topics are fully published, given the published words.

@@ -7,6 +7,7 @@ import postgres from "postgres";
 import { SPANS_VERSION } from "../../example-spans";
 import { publicObjectUrl } from "../../storage/public-objects";
 import { canonical, sameValue, type PublishPlan } from "./plan";
+import { assertVerifiedSharedPlan } from "./publication-scope";
 import type { ApplyManifest } from "./publish";
 
 type Sql = ReturnType<typeof postgres>;
@@ -149,7 +150,7 @@ export async function inspectDatabase(sql: Sql, plan: PublishPlan) {
   };
 }
 
-export async function insertDraftContent(
+async function insertDraftContentRows(
   tx: Tx,
   plan: PublishPlan,
   exampleIds: Record<string, string>,
@@ -277,7 +278,7 @@ export async function insertDraftContent(
   }
 }
 
-export async function reserveExampleIds(
+async function reserveExampleIdsRows(
   sql: Sql,
   plan: PublishPlan,
 ): Promise<Record<string, string>> {
@@ -688,7 +689,7 @@ export async function assertStoredContentMatchesPlan(
   assertRowSet("cards", cards, expectedCards);
 }
 
-export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyManifest) {
+async function publishDraftRows(tx: Tx, plan: PublishPlan, manifest: ApplyManifest) {
   const ids = plan.entries.map((item: any) => item.word.id);
   const states = await tx<{ id: string; status: string }[]>`
     SELECT id, status FROM words WHERE id = ANY(${ids}) FOR UPDATE
@@ -805,18 +806,22 @@ export async function countUserReferences(sql: Sql | Tx, ids: string[], category
  * they still match the plan and nothing outside the release depends on them.
  * Storage objects are content-addressed and kept; the manifest lists them. */
 export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: ApplyManifest) {
+  assertVerifiedSharedPlan(plan);
   const ids = plan.entries.map((item: any) => item.word.id);
   const english = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.en));
   const japanese = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.ja));
   await sql.begin(async (tx) => {
     await tx.unsafe("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+    const [lock] = await tx`SELECT pg_try_advisory_xact_lock(hashtext('tuji-release-publisher'), hashtext(${plan.series})) AS held`;
+    if (!lock.held) throw new Error("release is locked by another database transaction");
     // These tables contain logical (non-FK) links to words/sentences or the
     // category preference. Freeze their writers for the short rollback
     // transaction so no new reference can slip in after the CAS checks.
     await tx.unsafe(`
       LOCK TABLE word_relations, sentence_spans, word_definitions,
         word_examples, word_example_translations, category_translations,
-        user_settings
+        user_settings, user_cards, user_favorites, user_learned, user_words,
+        study_logs, study_reports, user_atlas_items
       IN SHARE ROW EXCLUSIVE MODE
     `);
     const states = await tx<{ id: string; status: string }[]>`
@@ -898,6 +903,11 @@ export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: Ap
     if (outsideSpanLinks.length > 0) {
       throw new Error(`rollback refused: outside sentence spans now link to the ${plan.series} series`);
     }
+    if (!manifest.categoryExistedBefore) {
+      const [outsideCategory] = await tx`SELECT count(*)::int AS count FROM words
+        WHERE category = ${plan.category.id} AND id <> ALL(${ids})`;
+      if (outsideCategory.count > 0) throw new Error("rollback refused: the category is used by other words");
+    }
     await tx`
       DELETE FROM sentence_spans
       WHERE (sentence_language = 'en' AND sentence = ANY(${english}))
@@ -908,4 +918,40 @@ export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: Ap
       await tx`DELETE FROM categories WHERE id = ${plan.category.id}`;
     }
   });
+}
+
+export async function insertDraftContent(tx: Tx, plan: PublishPlan, exampleIds: Record<string, string>) {
+  assertVerifiedSharedPlan(plan);
+  return insertDraftContentRows(tx, plan, exampleIds);
+}
+
+export async function reserveExampleIds(sql: Sql, plan: PublishPlan) {
+  assertVerifiedSharedPlan(plan);
+  return reserveExampleIdsRows(sql, plan);
+}
+
+export async function publishDraft(tx: Tx, plan: PublishPlan, manifest: ApplyManifest) {
+  assertVerifiedSharedPlan(plan);
+  return publishDraftRows(tx, plan, manifest);
+}
+
+/** Keep the pre-existing Australia fixture on its explicitly isolated DB.
+ * Its transaction helpers close over a transaction opened by the fixture client. */
+export function australiaFixtureRows(sql: Sql) {
+  const { host, database } = sql.options;
+  if (database !== "tuji_au_test" || host.length !== 1 || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(host[0])) {
+    throw new Error("Australia fixture rows require the isolated loopback database");
+  }
+  return {
+    reserveExampleIds: (plan: PublishPlan) => reserveExampleIdsRows(sql, plan),
+    begin<T>(work: (tx: Tx, rows: {
+      insertDraft: (plan: PublishPlan, exampleIds: Record<string, string>) => Promise<void>;
+      publish: (plan: PublishPlan, manifest: ApplyManifest) => Promise<void>;
+    }) => Promise<T>) {
+      return sql.begin("isolation level serializable", (tx) => work(tx, {
+        insertDraft: (plan, exampleIds) => insertDraftContentRows(tx, plan, exampleIds),
+        publish: (plan, manifest) => publishDraftRows(tx, plan, manifest),
+      }));
+    },
+  };
 }

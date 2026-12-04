@@ -87,5 +87,5 @@ test("ordinary migration defers drugstore IDs, category, and image synchronizati
   const sync = readFileSync(new URL("../lib/catalogue/sync.ts", import.meta.url), "utf8");
   assert.match(sync, /const missing = words\.filter\(\(w\) => !isGuardedWord\(w\)/);
   assert.match(sync, /!isGuardedWord\(w\) \|\| state\.get\(w\.category\) === true/);
-  assert.match(sync, /if \(state\.get\(c\.id\) === false\) continue/);
+  assert.match(sync, /state\.get\(c\.id\) === false\) continue/);
 });

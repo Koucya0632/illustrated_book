@@ -82,6 +82,8 @@ export interface Commit {
   review?: ChatReview;
   /** 幫我表達: kept on the request, so a resend reads it back. */
   result?: Record<string, unknown>;
+  /** 走一遍's closing line: the walk ends as the line lands, so nothing after it can leave the walk active. */
+  end?: boolean;
 }
 
 export interface TopicChatStore {
@@ -352,6 +354,12 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
         }
         if (input.review) {
           await tx`UPDATE topic_chats SET review = ${json(input.review)}::text::jsonb WHERE id = ${input.chatId}`;
+        }
+        if (input.end) {
+          // As endChat does: whatever else is still being written will not land.
+          await tx`UPDATE topic_chats SET status = 'ended', ended_at = coalesce(ended_at, now()), updated_at = now() WHERE id = ${input.chatId}`;
+          await tx`UPDATE topic_chat_requests SET status = 'stale', updated_at = now()
+            WHERE chat_id = ${input.chatId} AND status = 'pending' AND kind <> 'review' AND request_id <> ${input.requestId}`;
         }
         if (input.messages.length) await tx`UPDATE topic_chats SET updated_at = now() WHERE id = ${input.chatId}`;
         await tx`UPDATE topic_chat_requests SET status = 'committed', updated_at = now(),

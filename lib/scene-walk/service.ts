@@ -73,6 +73,12 @@ function toMessage(row: MessageRow): WalkMessage {
 }
 
 const latestAi = (messages: MessageRow[]) => messages.findLast(m => m.kind === "ai");
+/**
+ * Whether Moira's latest line closed the walk. A walk is ended as that line
+ * lands, but an earlier build ended it only after charging, so one can still be
+ * active under it; the next answer or start ends it.
+ */
+const closedBy = (latest: MessageRow | undefined) => latest !== undefined && turnOf(latest).closing;
 
 /** Oldest first. An answer is stored only with the reply to it, so the one being replied to is never here. */
 function transcript(messages: MessageRow[]): WalkTranscriptLine[] {
@@ -186,7 +192,8 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
   /**
    * Moira's next line — the opening, or the reply to an answer — after `begin`.
    * An answer is saved together with the reply, tagged with whether it answered
-   * her last 問句; only then is it charged. The line that closes ends the walk.
+   * her last 問句; only then is it charged. The line that closes ends the walk
+   * in the same write, so a failed charge cannot leave the walk open under it.
    */
   async function runTurn(s: ChatSession, walk: ChatRow, requestId: string, uiLanguage: UiLanguage,
     task: WalkTurnRequest["task"]) {
@@ -213,6 +220,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
         ...(answer ? [{ id: newId(), kind: "user" as const, body: { ...answer } }] : []),
         { id: newId(), kind: "ai", body: { ...line } },
       ],
+      end: line.closing,
     });
     const billable = landed && answer !== undefined;
     let charged = 0, available = s.balance.available;
@@ -221,7 +229,6 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
       // Only what the wallet took is counted, so a retry already charged adds nothing.
       await s.store.addSpent(walk.id, charged).catch(() => deps.reportError());
     }
-    if (landed && line.closing) await s.store.endChat(s.userId, walk.id);
     await record(s, requestId, generated.usage, charged, billable);
     return { charged, available };
   }
@@ -265,17 +272,18 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
 
   /**
    * Where a start lands: the walk this request id already started (a resend),
-   * else the active walk on the scene unless a fresh one is asked for or the
-   * copy no longer has its route, else a new walk on the next route (which ends
-   * the active one). When another start on the scene wins the
-   * one-active-walk index at the same moment, this one lands on that walk too.
+   * else the active walk on the scene unless a fresh one is asked for, the
+   * copy no longer has its route or its closing line has landed, else a new
+   * walk on the next route (which ends the active one). When another start on
+   * the scene wins the one-active-walk index at the same moment, this one
+   * lands on that walk too.
    */
   async function walkFor(s: ChatSession, scene: WalkScene,
     input: { requestId: string; entry: "done" | "detail" | "again"; fresh: boolean }): Promise<ChatRow> {
     const resent = await startedBy(s, input.requestId);
     if (resent) return resent;
     const active = input.fresh ? null : await s.store.activeSceneChat(s.userId, scene.id);
-    if (active && playOf(active)) return active;
+    if (active && playOf(active) && !closedBy(latestAi(await s.store.messages(active.id, PROMPT_LINES)))) return active;
     const walked = await s.store.sceneChats(s.userId, { sceneId: scene.id, limit: LIST_LIMIT });
     const route = pickRoute(scene, walked.flatMap(w => w.sceneRoute ? [{ routeId: w.sceneRoute, createdAt: w.createdAt }] : []));
     try {
@@ -336,10 +344,15 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
       // A resend of an answer that landed gets the walk back, even when the reply to it closed the walk.
       if (known?.status !== "committed") {
         if (walk.status !== "active") throw new TopicChatError("chat_ended");
+        const latest = latestAi(await s.store.messages(walkId, PROMPT_LINES));
+        if (closedBy(latest)) {
+          await s.store.endChat(s.userId, walkId);
+          throw new TopicChatError("chat_ended");
+        }
         if (s.balance.reconciliationRequired) throw new CreditError("credits_reconciliation_required");
         // The ceiling: an answer must never cost more than the person held when they sent it.
         if (s.balance.available < SCENE_WALK_PRICING.maxPoints) throw new CreditError("insufficient_credits");
-        if (latestAi(await s.store.messages(walkId, PROMPT_LINES))?.id !== replyTo) throw new TopicChatError("message_outdated");
+        if (latest?.id !== replyTo) throw new TopicChatError("message_outdated");
       }
       const begun = await beginTurn(s, walk, input.requestId, "reply", replyTo, { text: input.text, support: input.support });
       let charged = 0, available = s.balance.available;

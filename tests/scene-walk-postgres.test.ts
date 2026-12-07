@@ -59,15 +59,21 @@ function scriptedModel() {
 }
 
 function fakeWallet(start: number) {
-  let available = start;
+  let available = start, failNext = false;
   const charges = new Map<string, number>();
   const balance = (): CreditBalance => ({ available, reconciliationRequired: false } as CreditBalance);
   return {
     charges,
     available: () => available,
+    /** The next charge fails the way a database error would: not a CreditError. */
+    failNext: () => { failNext = true; },
     wallet: {
       readWallet: async () => balance(),
       transact: async <T>(_account: unknown, run: (scope: CreditTransaction) => Promise<T>) => {
+        if (failNext) {
+          failNext = false;
+          throw new Error("wallet unreachable");
+        }
         let pendingKey = "", pendingAmount = 0;
         const scope = {
           reserve: async (key: string, amount: number) => {
@@ -447,6 +453,53 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       // A new answer after the close is refused.
       const after = await h.reply(state);
       assert.equal(after.json.error, "chat_ended");
+    });
+
+    await t.test("the closing line ends the walk even when charging for it fails", async () => {
+      const h = await harness();
+      let state = (await h.start()).json;
+      for (const _ of bento.questions.slice(0, -1)) state = (await h.reply(state)).json;
+      h.wallet.failNext();
+      const requestId = randomUUID();
+      const failed = await h.reply(state, "fits", requestId);
+      assert.equal(failed.status, 503);
+      assert.equal(failed.json.error, "assistant_unavailable");
+      const after = (await h.read(state.walk.id)).json;
+      assert.equal(h.lastAi(after).ai!.closing, true);
+      assert.equal(after.walk.status, "ended");
+      // The resend gets the ended walk back; an answer to the closing line is refused and never reaches Moira.
+      const resent = await h.reply(state, "fits", requestId);
+      assert.equal(resent.status, 200);
+      assert.equal(resent.json.walk.status, "ended");
+      const late = await h.reply(after);
+      assert.equal(late.status, 409);
+      assert.equal(late.json.error, "chat_ended");
+      assert.equal(h.replies(), bento.questions.length);
+    });
+
+    await t.test("a walk left active under its closing line is ended by the next answer or start", async () => {
+      const h = await harness();
+      let state = (await h.start()).json;
+      for (const _ of bento.questions) state = (await h.reply(state)).json;
+      const closed = state.walk.id;
+      // As the earlier build could leave it: the closing line landed, the walk was not ended.
+      const reopen = () => sql`UPDATE topic_chats SET status = 'active', ended_at = NULL WHERE id = ${closed}`;
+      await reopen();
+      const calls = h.control.turns.length, charges = h.wallet.charges.size;
+      const late = await h.reply((await h.read(closed)).json);
+      assert.equal(late.status, 409);
+      assert.equal(late.json.error, "chat_ended");
+      assert.equal((await h.read(closed)).json.walk.status, "ended");
+      assert.equal(h.control.turns.length, calls);
+      assert.equal(h.wallet.charges.size, charges);
+      // A start that would resume it ends it and walks the next route instead.
+      await reopen();
+      const started = await h.start({ entry: "detail" });
+      assert.equal(started.status, 200);
+      assert.notEqual(started.json.walk.id, closed);
+      assert.equal(started.json.walk.routeId, "alcohol");
+      assert.equal(started.json.messages.length, 1);
+      assert.equal((await h.read(closed)).json.walk.status, "ended");
     });
 
     await t.test("end is free and returns the recap", async () => {

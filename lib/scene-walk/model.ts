@@ -136,7 +136,7 @@ const langOf = (request: { uiLanguage: UiLanguage }) =>
 
 /**
  * A turn as it may be stored, or null when it cannot be shown: no line, or —
- * unless it closes — no 回應 that fits. Each raw option is shaped on its own
+ * unless it closes — not one 回應 that fits and two that do not. Each raw option is shaped on its own
  * so its `fits` stays with it; then the first that fits and the first two that
  * do not are kept, and shuffled together with `random`.
  */
@@ -160,8 +160,11 @@ export function shapeWalkTurn(
     return [{ option: { label, answer } satisfies ChatOption, fits: o.fits }];
   });
   const fitting = shaped.find(o => o.fits);
-  if (!fitting && !closing) return null;
-  const picked = fitting ? [fitting, ...shaped.filter(o => !o.fits).slice(0, 2)] : [];
+  const others = shaped.filter(o => !o.fits).slice(0, 2);
+  // Unless it closes, a turn has one 回應 that fits and two that do not: with
+  // fewer that do not, the translations alone would give the answer away.
+  if (!closing && (!fitting || others.length < 2)) return null;
+  const picked = fitting ? [fitting, ...others] : [];
   for (let i = picked.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [picked[i], picked[j]] = [picked[j], picked[i]];

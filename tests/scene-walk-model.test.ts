@@ -52,6 +52,12 @@ test("shape: a question id outside the route becomes an interlude", () => {
 test("shape: refuses a turn with no fitting option", () =>
   assert.equal(shapeWalkTurn(bentoRequest, raw({ options: [opt("a", false), opt("b", false)] })), null));
 
+test("shape: refuses a turn where every option fits", () =>
+  assert.equal(shapeWalkTurn(bentoRequest, raw({ options: [opt("a", true), opt("b", true), opt("c", true)] }), () => 0), null));
+
+test("shape: refuses a turn left with one option that does not fit once duplicates are dropped", () =>
+  assert.equal(shapeWalkTurn(bentoRequest, raw({ options: [opt("a", true), opt("b", false), opt("b", false)] }), () => 0), null));
+
 test("shape: refuses a turn with no line", () =>
   assert.equal(shapeWalkTurn(bentoRequest, raw({ line: "  " }), () => 0), null));
 

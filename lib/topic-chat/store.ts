@@ -130,7 +130,7 @@ export interface TopicChatStore {
     routeId: string; entry: WalkEntry; requestId: string;
   }): Promise<ChatRow>;
   activeSceneChat(userId: string, sceneId: string): Promise<ChatRow | null>;
-  /** Newest first. */
+  /** Newest first; a walk and the one it replaced share a timestamp, so the active one goes first. */
   sceneChats(userId: string, options: { sceneId?: string; limit: number }): Promise<ChatRow[]>;
 }
 
@@ -420,7 +420,7 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
     async sceneChats(userId, options) {
       const rows = await sql.unsafe(`SELECT c.*, ${ANSWERS} FROM topic_chats c
         WHERE c.user_id = $1 AND c.kind = 'scene' AND ($2::text IS NULL OR c.topic_id = $2)
-        ORDER BY c.updated_at DESC LIMIT $3`, [userId, options.sceneId ?? null, options.limit]);
+        ORDER BY c.updated_at DESC, (c.status = 'active') DESC, c.created_at DESC LIMIT $3`, [userId, options.sceneId ?? null, options.limit]);
       return rows.map(chatRow);
     },
   };

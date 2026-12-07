@@ -20,6 +20,7 @@ export function pickRoute(scene: WalkScene, walked: { routeId: string; createdAt
 
 export interface WalkLedger {
   asked: Set<string>;
+  /** 還沒有對上的回答的問句，各沒對上幾次；對上之後就不算了。 */
   misses: Map<string, number>;
   /** 照路線順序 */
   remaining: string[];
@@ -32,17 +33,19 @@ export function walkLedger(route: WalkRoute, messages: MessageRow[]): WalkLedger
   const inRoute = new Set(route.questions);
   const asked = new Set<string>();
   const misses = new Map<string, number>();
+  const fitted = new Set<string>();
   for (const row of messages) {
     if (row.kind === "ai") {
       const id = turnOf(row).questionId;
       if (id && inRoute.has(id)) asked.add(id);
     } else if (row.kind === "user") {
       const answered = userOf(row).answered;
-      if (answered && !answered.fits && inRoute.has(answered.questionId)) {
-        misses.set(answered.questionId, (misses.get(answered.questionId) ?? 0) + 1);
-      }
+      if (!answered || !inRoute.has(answered.questionId)) continue;
+      if (answered.fits) fitted.add(answered.questionId);
+      else misses.set(answered.questionId, (misses.get(answered.questionId) ?? 0) + 1);
     }
   }
+  for (const id of fitted) misses.delete(id);
   return { asked, misses, remaining: route.questions.filter(id => !asked.has(id)) };
 }
 

@@ -54,6 +54,18 @@ test("ledger: asked, misses and what is left in route order", () => {
   assert.deepEqual(l.remaining, [q("bag"), q("utensils"), q("point-card"), q("payment")]);
 });
 
+test("ledger: a miss is no longer counted once its 問句 got an answer that fits", () => {
+  const l = walkLedger(bento, [
+    ai(q("heat")), you("x", [], miss("heat")), ai(q("heat")), you("お願いします", [], fit("heat")),
+    ai(q("bag")), you("y", [], miss("bag")),
+  ]);
+  assert.deepEqual([...l.misses], [[q("bag"), 1]]);
+  assert.deepEqual([...l.asked], [q("heat"), q("bag")]);
+  // The 回顧 still sees the miss: heat was not understood the first time.
+  assert.equal(walkRecap(konbini, bento, [ai(q("heat")), you("x", [], miss("heat")), ai(q("heat")),
+    you("お願いします", [], fit("heat"))]).listening[0].understood, false);
+});
+
 const heatOf = (messages: MessageRow[]) => walkRecap(konbini, bento, messages).listening.find(x => x.questionId === q("heat"))!;
 
 test("recap: first answer fits with no subtitles, slow or example → understood", () =>

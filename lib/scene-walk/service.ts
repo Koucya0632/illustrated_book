@@ -80,8 +80,11 @@ const latestAi = (messages: MessageRow[]) => messages.findLast(m => m.kind === "
  */
 const closedBy = (latest: MessageRow | undefined) => latest !== undefined && turnOf(latest).closing;
 
-/** Oldest first. An answer is stored only with the reply to it, so the one being replied to is never here. */
-function transcript(messages: MessageRow[]): WalkTranscriptLine[] {
+/**
+ * What of the conversation a prompt sees: its latest lines, oldest first. An
+ * answer is stored only with the reply to it, so the one being replied to is never here.
+ */
+export function walkTranscript(messages: MessageRow[]): WalkTranscriptLine[] {
   return messages.flatMap((m): WalkTranscriptLine[] => {
     if (m.kind === "ai") {
       const { line, questionId } = turnOf(m);
@@ -204,7 +207,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
       previous = latestAi(messages);
       return deps.model().turn({
         uiLanguage, scene, route, partner: partnerOf(scene),
-        transcript: transcript(messages), ledger: walkLedger(route, messages), task,
+        transcript: walkTranscript(messages), ledger: walkLedger(route, messages), task,
       });
     });
     // The model's judgement of the answer becomes the answer's tag; the line is stored without it.
@@ -382,7 +385,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
       }
       await limit(s, input.requestId, "free");
       const generated = await generate(s, input.requestId, () => deps.model().express({
-        uiLanguage: input.uiLanguage, scene, partner: partnerOf(scene), transcript: transcript(messages), idea: input.idea,
+        uiLanguage: input.uiLanguage, scene, partner: partnerOf(scene), transcript: walkTranscript(messages), idea: input.idea,
       }));
       // Kept on the request, not as a message, so a resend reads it back.
       const result = { express: generated.value };

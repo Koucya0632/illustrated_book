@@ -10,9 +10,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { usagePoints } from "../lib/assistant/pricing";
 import { routeOf, partnerOf, sceneById } from "../lib/scene-walk/content";
 import { WALK_AGAIN_TEXT, type WalkSupport, type WalkTurnBody, type WalkUserBody } from "../lib/scene-walk/contracts";
-import { createSceneWalkModel, type WalkTranscriptLine } from "../lib/scene-walk/model";
+import { createSceneWalkModel } from "../lib/scene-walk/model";
 import { answeredTag, walkLedger, walkRecap } from "../lib/scene-walk/progress";
-import { SCENE_WALK_PRICING } from "../lib/scene-walk/service";
+import { SCENE_WALK_PRICING, walkTranscript } from "../lib/scene-walk/service";
 import { ModelFailure } from "../lib/topic-chat/model";
 import type { MessageRow } from "../lib/topic-chat/store";
 
@@ -55,13 +55,6 @@ const rows: MessageRow[] = [];
 let seq = 0;
 const push = (kind: "ai" | "user", body: object) =>
   rows.push({ id: String(++seq), kind, topicId: "try", topicVersion: 1, requestId: String(seq), body: body as Record<string, unknown>, createdAt: new Date() });
-const transcript = (): WalkTranscriptLine[] => rows.map((m): WalkTranscriptLine => {
-  if (m.kind === "ai") {
-    const { line, questionId } = m.body as unknown as WalkTurnBody;
-    return { speaker: "moira", text: line.text, ...(questionId ? { questionId } : {}) };
-  }
-  return { speaker: "you", text: (m.body as unknown as WalkUserBody).text };
-});
 
 async function main() {
 const STEPS = ["對得上的回應", "對不上的回應", "再對不上一次", "請再說一次", "自己打一句"] as const;
@@ -91,7 +84,8 @@ for (let turn = 1; turn <= MAX_TURNS; turn++) {
   for (let attempt = 1; attempt <= 2 && !generated; attempt++) {
     try {
       generated = await model.turn({
-        uiLanguage: UI, scene, route, partner, transcript: transcript(), ledger: walkLedger(route, rows), task,
+        // The same slice of the conversation the service sends.
+        uiLanguage: UI, scene, route, partner, transcript: walkTranscript(rows), ledger: walkLedger(route, rows), task,
       });
     } catch (error) {
       let spent = "";

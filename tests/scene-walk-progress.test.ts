@@ -3,6 +3,7 @@ import test from "node:test";
 import { routeOf, sceneById } from "../lib/scene-walk/content";
 import { WALK_AGAIN_TEXT, type WalkSupport, type WalkTurnBody, type WalkUserBody } from "../lib/scene-walk/contracts";
 import { answeredTag, pickRoute, walkLedger, walkRecap } from "../lib/scene-walk/progress";
+import { walkTranscript } from "../lib/scene-walk/service";
 import type { MessageRow } from "../lib/topic-chat/store";
 
 const konbini = sceneById("konbini-checkout")!;
@@ -99,6 +100,16 @@ test("recap: questions never asked are asked: false; interludes are not listed",
   assert.deepEqual(r.listening.map(x => x.understood), [false, true, false, false]);
   assert.deepEqual(r.screen, [{ questionId: q("payment"), asked: false }]);
 });
+test("transcript: Moira sees the latest 24 lines, oldest first, with the 問句 each of hers asked", () => {
+  const messages = [row("topic" as "ai", { x: 1 })];
+  for (let i = 0; i < 15; i++) messages.push(ai(q("heat")), you(`a${i}`));
+  const lines = walkTranscript(messages);
+  assert.equal(lines.length, 24);
+  assert.deepEqual(lines[0], { speaker: "moira", text: "いらっしゃいませ", questionId: q("heat") });
+  assert.deepEqual(lines.at(-1), { speaker: "you", text: "a14" });
+  assert.deepEqual(lines.at(-3), { speaker: "you", text: "a13" });
+});
+
 test("recap: topic rows are ignored", () => {
   const r = heatOf([row("topic" as "ai", { x: 1 }), ai(q("heat")), you("お願いします", [], fit("heat"))]);
   assert.equal(r.understood, true);

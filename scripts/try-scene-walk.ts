@@ -6,12 +6,14 @@
 // The answers cycle: one that fits, one that does not, another that does not,
 // 「請再說一次」, a typed sentence — until the closing line or MAX_TURNS.
 
+import Anthropic from "@anthropic-ai/sdk";
 import { usagePoints } from "../lib/assistant/pricing";
 import { routeOf, partnerOf, sceneById } from "../lib/scene-walk/content";
 import { WALK_AGAIN_TEXT, type WalkSupport, type WalkTurnBody, type WalkUserBody } from "../lib/scene-walk/contracts";
 import { createSceneWalkModel, type WalkTranscriptLine } from "../lib/scene-walk/model";
 import { answeredTag, walkLedger, walkRecap } from "../lib/scene-walk/progress";
 import { SCENE_WALK_PRICING } from "../lib/scene-walk/service";
+import { ModelFailure } from "../lib/topic-chat/model";
 import type { MessageRow } from "../lib/topic-chat/store";
 
 const MAX_TURNS = 20;
@@ -32,7 +34,22 @@ if (!maybeScene || !maybeRoute) {
 }
 const scene = maybeScene, route = maybeRoute;
 const partner = partnerOf(scene);
-const model = createSceneWalkModel();
+// createStructuredCaller turns every API error into "assistant_unavailable", so
+// the real cause is logged here, where the call is made. Only status, error
+// message and stop_reason are printed — never headers or the request.
+const client = new Anthropic({ timeout: 30_000, maxRetries: 1 });
+const create = client.messages.create.bind(client.messages) as (...args: unknown[]) => Promise<unknown>;
+(client.messages as unknown as { create: typeof create }).create = async (...args) => {
+  try {
+    const response = await create(...args) as { stop_reason?: string };
+    if (response.stop_reason !== "end_turn") console.log(`  .. stop_reason: ${response.stop_reason}`);
+    return response;
+  } catch (error) {
+    if (error instanceof Anthropic.APIError) console.log(`  .. API error: status ${error.status ?? "?"}: ${error.message}`);
+    throw error;
+  }
+};
+const model = createSceneWalkModel(client);
 
 const rows: MessageRow[] = [];
 let seq = 0;
@@ -48,7 +65,7 @@ const transcript = (): WalkTranscriptLine[] => rows.map((m): WalkTranscriptLine 
 
 async function main() {
 const STEPS = ["對得上的回應", "對不上的回應", "再對不上一次", "請再說一次", "自己打一句"] as const;
-let total = 0;
+let total = 0, wasted = 0;
 console.log(`# ${scene.id} / ${route.id}  (partner: ${partner}, route: ${route.questions.join(", ")})\n`);
 
 for (let turn = 1; turn <= MAX_TURNS; turn++) {
@@ -77,7 +94,14 @@ for (let turn = 1; turn <= MAX_TURNS; turn++) {
         uiLanguage: UI, scene, route, partner, transcript: transcript(), ledger: walkLedger(route, rows), task,
       });
     } catch (error) {
-      console.log(`  !! model call failed (attempt ${attempt}): ${error instanceof Error ? error.message : String(error)}`);
+      let spent = "";
+      if (error instanceof ModelFailure) {
+        const { inputTokens, outputTokens } = error.usage;
+        const lost = inputTokens + outputTokens > 0 ? usagePoints(error.usage, SCENE_WALK_PRICING) : 0;
+        wasted += lost;
+        spent = ` [tokens in ${inputTokens} / out ${outputTokens}, ${lost} 點]`;
+      }
+      console.log(`  !! model call failed (attempt ${attempt}): ${error instanceof Error ? error.message : String(error)}${spent}`);
     }
   }
   if (!generated) { console.log("  !! giving up on this walk"); break; }
@@ -102,7 +126,9 @@ for (let turn = 1; turn <= MAX_TURNS; turn++) {
 console.log("## 回顧");
 console.log(JSON.stringify(walkRecap(scene, route, rows), null, 2));
 console.log(`\n未問到: ${walkLedger(route, rows).remaining.join(", ") || "(none)"}`);
-console.log(`總點數: ${total}`);
+console.log(`總點數（成功的回合）: ${total}`);
+console.log(`失敗呼叫用掉的點數: ${wasted}`);
+console.log(`總計（含失敗呼叫）: ${total + wasted}`);
 }
 
 main().catch(error => { console.error(error); process.exit(1); });

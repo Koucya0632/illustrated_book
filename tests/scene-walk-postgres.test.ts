@@ -422,6 +422,23 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.equal((await h.reply(started)).json.assistsLeft, 2);
     });
 
+    await t.test("a 幫我表達 resent after the walk ended gets its result back; a new one is refused", async () => {
+      const h = await harness();
+      const started = (await h.start()).json;
+      const requestId = randomUUID();
+      const express = (id: string) => h.post(started.walk.id, "express", { requestId: id, uiLanguage: "zh-Hant", idea: "我要加熱" });
+      assert.equal((await express(requestId)).status, 200);
+      await h.post(started.walk.id, "end", { requestId: randomUUID(), uiLanguage: "zh-Hant" });
+      const resent = await express(requestId);
+      assert.equal(resent.status, 200);
+      assert.deepEqual(resent.json.express, { text: "ex:我要加熱" });
+      assert.equal(resent.json.walk.status, "ended");
+      const fresh = await express(randomUUID());
+      assert.equal(fresh.status, 409);
+      assert.equal(fresh.json.error, "chat_ended");
+      assert.equal(h.control.expressed(), 1);
+    });
+
     await t.test("a closing turn ends the walk and the recap is in the state", async () => {
       const h = await harness();
       let state = (await h.start()).json;

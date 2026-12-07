@@ -367,11 +367,12 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     async express(request: Request, s: ChatSession, walkId: string) {
       const input = await readBody(request, raw => walkExpressInput.safeParse(raw));
       const walk = await walkOrThrow(s, walkId);
-      if (walk.status !== "active") throw new TopicChatError("chat_ended");
       const known = await s.store.request(walkId, input.requestId);
+      // A resend of one that landed gets its result back, even after the walk ended.
       if (known?.status === "committed") {
         return Response.json({ ...await state(s, walkId, input.uiLanguage, s.balance.available), ...(known.result ?? {}) }, { headers });
       }
+      if (walk.status !== "active") throw new TopicChatError("chat_ended");
       if (await s.store.assistsSinceAnswer(walkId) >= TOPIC_CHAT_FREE_ASSISTS) throw new TopicChatError("assist_limit");
       const { scene } = playOrThrow(walk);
       const messages = await s.store.messages(walkId, PROMPT_LINES);

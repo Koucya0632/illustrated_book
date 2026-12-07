@@ -97,6 +97,15 @@ test("shape: closing holds once every route question was asked before", () => {
   assert.deepEqual(turn.optionFits, []);
 });
 
+test("shape: a closing turn drops the responses and example the model still sent", () => {
+  const turn = shapeWalkTurn({ ...bentoRequest, ledger: allAsked, task: replyTo("カードで") },
+    raw({ question_id: "", closing: true, line: "ありがとうございました。", line_reading: "ありがとうございました。" }), () => 0)!;
+  assert.equal(turn.closing, true);
+  assert.deepEqual(turn.options, []);
+  assert.deepEqual(turn.optionFits, []);
+  assert.equal(turn.example, undefined);
+});
+
 test("shape: an opening has previousFits n/a", () => {
   assert.equal(shapeWalkTurn(bentoRequest, raw({ previous_fits: "no" }), () => 0)!.previousFits, "n/a");
   assert.equal(shapeWalkTurn({ ...bentoRequest, task: replyTo("x") }, raw({ previous_fits: "no" }), () => 0)!.previousFits, "no");

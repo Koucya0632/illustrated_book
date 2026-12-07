@@ -164,13 +164,14 @@ export function shapeWalkTurn(
   // Unless it closes, a turn has one 回應 that fits and two that do not: with
   // fewer that do not, the translations alone would give the answer away.
   if (!closing && (!fitting || others.length < 2)) return null;
-  const picked = fitting ? [fitting, ...others] : [];
+  // The closing line asks nothing, so it has no 回應 and no example, whatever the model sent.
+  const picked = !closing && fitting ? [fitting, ...others] : [];
   for (let i = picked.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [picked[i], picked[j]] = [picked[j], picked[i]];
   }
 
-  const example = targetText(lang, raw.example, raw.example_reading, raw.example_translation);
+  const example = closing ? null : targetText(lang, raw.example, raw.example_reading, raw.example_translation);
   return {
     line,
     ...(questionId ? { questionId } : {}),

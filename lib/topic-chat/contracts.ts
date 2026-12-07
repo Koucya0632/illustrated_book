@@ -249,6 +249,7 @@ export type TopicChatErrorCode =
   | "message_outdated"
   | "assist_limit"
   | "assistant_unavailable"
+  | "scene_unavailable"
   | "rate_limited";
 
 export class TopicChatError extends Error {

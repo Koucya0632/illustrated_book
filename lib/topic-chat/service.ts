@@ -12,19 +12,18 @@
 
 import { randomUUID } from "node:crypto";
 import { CreditError, type CreditConfig } from "../credits/policy";
-import type { CreditAccount, CreditBalance, CreditTransaction } from "../credits/wallet";
-import { readLimitedJson, RequestBodyTooLargeError } from "../request-body";
-import { usagePoints, type AssistantUsage } from "../assistant/pricing";
+import { type Wallet, beginTurn, chargeTurn, chatErrorResponse, crossSiteRejection, NO_STORE, openChatSession, readBody, UUID, type ChatSession } from "./shell";
+import type { AssistantUsage } from "../assistant/pricing";
 import type { AssistantUsageRecord } from "../assistant/usage";
 import {
   assistInput, endInput, openingInput, replyInput, startInput, stopInput, switchTopicInput,
-  TOPIC_CHAT_FREE_ASSISTS, TOPIC_CHAT_MAX_BODY_BYTES, TopicChatError,
+  TOPIC_CHAT_FREE_ASSISTS, TopicChatError,
   type AiMessageBody, type ChatMessage, type ChatOffer, type ChatState, type ChatSummary,
-  type LearningDirection, type RequestKind, type TopicChatErrorCode, type UiLanguage, type UserMessageBody,
+  type LearningDirection, type TopicChatErrorCode, type UiLanguage, type UserMessageBody,
 } from "./contracts";
 import { practisedAcross, reviewAnswerTypes, untriedTypes } from "./answers";
 import { ModelFailure, type EarlierTurn, type TopicChatModel, type TopicMaterial, type TopicWord, type TranscriptLine, type TurnTask } from "./model";
-import type { ChatRow, MessageRow, RequestRow, TopicChatStore } from "./store";
+import type { ChatRow, MessageRow, TopicChatStore } from "./store";
 
 export const TOPIC_CHAT_PRICING = {
   version: "topic-chat-2026-10",
@@ -47,11 +46,6 @@ const PROMPT_WORDS = 40;
 const PRACTISED_CHATS = 6;
 const PRACTISED_MESSAGES = 60;
 const LIST_LIMIT = 30;
-
-interface Wallet {
-  readWallet(account: CreditAccount): Promise<CreditBalance>;
-  transact<T>(account: CreditAccount, run: (scope: CreditTransaction) => Promise<T>): Promise<T>;
-}
 
 export interface TopicChatDependencies {
   currentUserId: () => Promise<string | null>;
@@ -76,18 +70,7 @@ export type TopicChatAction =
   | { action: "read"; chatId: string } | { action: "delete"; chatId: string }
   | { action: "topic" | "opening" | "reply" | "assist" | "stop" | "end"; chatId: string };
 
-const headers = { "Cache-Control": "private, no-store" };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function errorStatus(code: TopicChatErrorCode): number {
-  switch (code) {
-    case "invalid_topic_chat_request": return 400;
-    case "chat_not_found": return 404;
-    case "rate_limited": return 429;
-    case "assistant_unavailable": return 503;
-    default: return 409;
-  }
-}
+const headers = NO_STORE;
 
 function uiLanguageOf(request: Request): UiLanguage {
   const value = new URL(request.url).searchParams.get("uiLanguage");
@@ -183,33 +166,6 @@ export function spotRun(messages: MessageRow[], topicVersion: number): { spot: s
 export function createTopicChatHandler(deps: TopicChatDependencies) {
   const newId = deps.newId ?? randomUUID;
 
-  async function body<T>(request: Request, parse: (raw: unknown) => { success: true; data: T } | { success: false }): Promise<T> {
-    let raw: unknown;
-    try {
-      raw = await readLimitedJson(request, TOPIC_CHAT_MAX_BODY_BYTES);
-    } catch (error) {
-      if (error instanceof RequestBodyTooLargeError || error instanceof SyntaxError) {
-        throw new TopicChatError("invalid_topic_chat_request");
-      }
-      throw error;
-    }
-    const parsed = parse(raw);
-    if (!parsed.success) throw new TopicChatError("invalid_topic_chat_request");
-    return parsed.data;
-  }
-
-  /** One request's view of the person: who, their wallet, and the chats they can reach. */
-  async function session(userId: string) {
-    const config = deps.config(userId);
-    if (config.mode !== "live" || !deps.enabled()) throw new CreditError("credits_disabled");
-    const account: CreditAccount = { userId, environment: config.environment };
-    const wallet = deps.wallet();
-    // Also the membership gate: a wallet that is not on 罐頭點數 throws `credits_not_enrolled`.
-    const balance = await wallet.readWallet(account);
-    return { userId, account, wallet, balance, store: deps.store() };
-  }
-  type Session = Awaited<ReturnType<typeof session>>;
-
   const offerOf = (available: number): ChatOffer =>
     ({ minPoints: TOPIC_CHAT_PRICING.minPoints, maxPoints: TOPIC_CHAT_PRICING.maxPoints, available });
 
@@ -223,7 +179,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
     };
   }
 
-  async function state(s: Session, chatId: string, uiLanguage: UiLanguage, available: number): Promise<ChatState> {
+  async function state(s: ChatSession, chatId: string, uiLanguage: UiLanguage, available: number): Promise<ChatState> {
     const chat = await s.store.chat(s.userId, chatId);
     if (!chat) throw new TopicChatError("chat_not_found");
     const [messages, pending, assists, names] = await Promise.all([
@@ -245,7 +201,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
     };
   }
 
-  async function record(s: Session, requestId: string, usage: AssistantUsage, charged: number, inScope: boolean) {
+  async function record(s: ChatSession, requestId: string, usage: AssistantUsage, charged: number, inScope: boolean) {
     try {
       await deps.record({
         account: s.account, requestId, feature: "chat", pricingVersion: TOPIC_CHAT_PRICING.version,
@@ -256,27 +212,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
     }
   }
 
-  /** Charges a committed reply what its tokens cost, never more than the person holds. */
-  async function charge(s: Session, requestId: string, usage: AssistantUsage): Promise<{ charged: number; available: number }> {
-    const points = Math.min(usagePoints(usage, TOPIC_CHAT_PRICING), s.balance.available);
-    if (points <= 0) return { charged: 0, available: s.balance.available };
-    try {
-      const settled = await s.wallet.transact(s.account, async scope => {
-        await scope.reserve(`topic-chat:${requestId}`, points);
-        return scope.settle(`topic-chat:${requestId}`, "commit");
-      });
-      return { charged: points, available: settled.wallet.available };
-    } catch (error) {
-      // The reply is saved and was paid for upstream; losing a point to a race
-      // beats withholding it. A retry of a request already charged lands here too.
-      if (error instanceof CreditError && ["insufficient_credits", "idempotency_conflict"].includes(error.code)) {
-        return { charged: 0, available: s.balance.available };
-      }
-      throw error;
-    }
-  }
-
-  async function chatOrThrow(s: Session, chatId: string): Promise<ChatRow> {
+  async function chatOrThrow(s: ChatSession, chatId: string): Promise<ChatRow> {
     if (!UUID.test(chatId)) throw new TopicChatError("chat_not_found");
     const chat = await s.store.chat(s.userId, chatId);
     // A 走一遍 is not a topic chat, whatever app is asking.
@@ -291,27 +227,10 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
   }
 
   /**
-   * Begins a generation, or reports what became of an earlier send of the
-   * same request id: "done" when it already landed, an error when it was
-   * overtaken. Throws `chat_busy` when something else is being written.
-   */
-  async function begin(s: Session, chat: ChatRow, requestId: string, kind: RequestKind,
-    anchor: string | null, payload: Record<string, unknown> | null): Promise<"started" | RequestRow> {
-    const begun = await s.store.begin({
-      requestId, chatId: chat.id, kind, topicVersion: chat.topicVersion, anchorMessageId: anchor, payload,
-    });
-    if (begun.state === "busy") throw new TopicChatError("chat_busy");
-    if (begun.state === "started") return "started";
-    const earlier = begun.request;
-    if (earlier.status === "committed" || earlier.status === "pending") return earlier;
-    throw new TopicChatError("request_stale");
-  }
-
-  /**
    * Runs one turn (opening, reply or another question) after `begin`. Returns
    * whether it landed; a model failure marks the request failed and rethrows.
    */
-  async function runTurn(s: Session, chat: ChatRow, requestId: string, uiLanguage: UiLanguage, task: TurnTask,
+  async function runTurn(s: ChatSession, chat: ChatRow, requestId: string, uiLanguage: UiLanguage, task: TurnTask,
     extra: { userMessage?: UserMessageBody; billable: boolean }) {
     let generated;
     try {
@@ -346,7 +265,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       ],
     });
     let charged = 0, available = s.balance.available;
-    if (landed && extra.billable) ({ charged, available } = await charge(s, requestId, generated.usage));
+    if (landed && extra.billable) ({ charged, available } = await chargeTurn(s, `topic-chat:${requestId}`, generated.usage, TOPIC_CHAT_PRICING));
     if (charged > 0) {
       // Only what the wallet took is counted, so a retry already charged adds nothing.
       await s.store.addSpent(chat.id, charged).catch(() => deps.reportError());
@@ -361,9 +280,9 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
   }
 
   /** The opening for the current topic; a failure leaves the topic in place and says why. */
-  async function open(s: Session, chat: ChatRow, requestId: string, uiLanguage: UiLanguage): Promise<TopicChatErrorCode | undefined> {
+  async function open(s: ChatSession, chat: ChatRow, requestId: string, uiLanguage: UiLanguage): Promise<TopicChatErrorCode | undefined> {
     try {
-      const begun = await begin(s, chat, requestId, "opening", null, null);
+      const begun = await beginTurn(s, chat, requestId, "opening", null, null);
       if (begun !== "started") return undefined;
       await deps.rateLimit(s.userId, "free").catch(async error => {
         await s.store.fail(requestId);
@@ -378,7 +297,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
   }
 
   const actions = {
-    async list(request: Request, s: Session) {
+    async list(request: Request, s: ChatSession) {
       const direction = directionOf(request);
       const [chats, names] = await Promise.all([
         s.store.listChats(s.userId, direction, LIST_LIMIT), deps.topicNames(uiLanguageOf(request), direction),
@@ -390,8 +309,8 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       }, { headers });
     },
 
-    async start(request: Request, s: Session) {
-      const input = await body(request, raw => startInput.safeParse(raw));
+    async start(request: Request, s: ChatSession) {
+      const input = await readBody(request, raw => startInput.safeParse(raw));
       const existing = await s.store.chatCreatedBy(s.userId, input.requestId);
       const topic = existing ? null : await topicOrThrow(input.topicId, input.uiLanguage, input.learningDirection);
       const chat = existing ?? await s.store.createChat({
@@ -403,18 +322,18 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       return Response.json({ ...result, ...(openingError ? { openingError } : {}) }, { headers });
     },
 
-    async read(request: Request, s: Session, chatId: string) {
+    async read(request: Request, s: ChatSession, chatId: string) {
       await chatOrThrow(s, chatId);
       return Response.json(await state(s, chatId, uiLanguageOf(request), s.balance.available), { headers });
     },
 
-    async delete(_request: Request, s: Session, chatId: string) {
+    async delete(_request: Request, s: ChatSession, chatId: string) {
       if (!UUID.test(chatId) || !await s.store.deleteChat(s.userId, chatId, "topic")) throw new TopicChatError("chat_not_found");
       return Response.json({ ok: true }, { headers });
     },
 
-    async topic(request: Request, s: Session, chatId: string) {
-      const input = await body(request, raw => switchTopicInput.safeParse(raw));
+    async topic(request: Request, s: ChatSession, chatId: string) {
+      const input = await readBody(request, raw => switchTopicInput.safeParse(raw));
       let chat = await chatOrThrow(s, chatId);
       if (chat.status !== "active") throw new TopicChatError("chat_ended");
       // Picking the topic already on screen is not a new opening.
@@ -431,8 +350,8 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       return Response.json({ ...after, ...(openingError ? { openingError } : {}) }, { headers });
     },
 
-    async opening(request: Request, s: Session, chatId: string) {
-      const input = await body(request, raw => openingInput.safeParse(raw));
+    async opening(request: Request, s: ChatSession, chatId: string) {
+      const input = await readBody(request, raw => openingInput.safeParse(raw));
       const chat = await chatOrThrow(s, chatId);
       if (chat.status !== "active") throw new TopicChatError("chat_ended");
       const before = await state(s, chatId, input.uiLanguage, s.balance.available);
@@ -442,8 +361,8 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       return Response.json({ ...after, ...(openingError ? { openingError } : {}) }, { headers });
     },
 
-    async reply(request: Request, s: Session, chatId: string) {
-      const input = await body(request, raw => replyInput.safeParse(raw));
+    async reply(request: Request, s: ChatSession, chatId: string) {
+      const input = await readBody(request, raw => replyInput.safeParse(raw));
       const chat = await chatOrThrow(s, chatId);
       if (chat.status !== "active") throw new TopicChatError("chat_ended");
       const known = await s.store.request(chatId, input.requestId);
@@ -454,7 +373,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
         const latest = latestAi(await s.store.messages(chatId, PROMPT_LINES), chat.topicVersion);
         if (latest?.id !== input.replyTo) throw new TopicChatError("message_outdated");
       }
-      const begun = await begin(s, chat, input.requestId, "reply", input.replyTo, { text: input.text, support: input.support });
+      const begun = await beginTurn(s, chat, input.requestId, "reply", input.replyTo, { text: input.text, support: input.support });
       let charged = 0, available = s.balance.available;
       if (begun === "started") {
         await deps.rateLimit(s.userId, "reply").catch(async error => {
@@ -468,8 +387,8 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       return Response.json({ ...await state(s, chatId, input.uiLanguage, available), charged }, { headers });
     },
 
-    async assist(request: Request, s: Session, chatId: string) {
-      const input = await body(request, raw => assistInput.safeParse(raw));
+    async assist(request: Request, s: ChatSession, chatId: string) {
+      const input = await readBody(request, raw => assistInput.safeParse(raw));
       const chat = await chatOrThrow(s, chatId);
       if (chat.status !== "active") throw new TopicChatError("chat_ended");
       const known = await s.store.request(chatId, input.requestId);
@@ -485,7 +404,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
         return Response.json(await state(s, chatId, input.uiLanguage, s.balance.available), { headers });
       }
       if (await s.store.assistsSinceAnswer(chatId) >= TOPIC_CHAT_FREE_ASSISTS) throw new TopicChatError("assist_limit");
-      const begun = await begin(s, chat, input.requestId, input.kind, anchor.id,
+      const begun = await beginTurn(s, chat, input.requestId, input.kind, anchor.id,
         input.kind === "express" ? { text: input.text } : null);
       if (begun !== "started") {
         return Response.json({ ...await state(s, chatId, input.uiLanguage, s.balance.available), ...(begun.result ?? {}) }, { headers });
@@ -530,22 +449,22 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
       }, { headers });
     },
 
-    async stop(request: Request, s: Session, chatId: string) {
-      const input = await body(request, raw => stopInput.safeParse(raw));
+    async stop(request: Request, s: ChatSession, chatId: string) {
+      const input = await readBody(request, raw => stopInput.safeParse(raw));
       await chatOrThrow(s, chatId);
       const stopped = await s.store.stop(chatId, input.requestId);
       return Response.json({ stopped }, { headers });
     },
 
-    async end(request: Request, s: Session, chatId: string) {
-      const input = await body(request, raw => endInput.safeParse(raw));
+    async end(request: Request, s: ChatSession, chatId: string) {
+      const input = await readBody(request, raw => endInput.safeParse(raw));
       await chatOrThrow(s, chatId);
       const chat = (await s.store.endChat(s.userId, chatId))!;
       let reviewError: TopicChatErrorCode | undefined;
       // No answer, no review: there is nothing the person did to look back on.
       if (input.review && chat.answers > 0 && !chat.review) {
         try {
-          const begun = await begin(s, chat, input.requestId, "review", null, null);
+          const begun = await beginTurn(s, chat, input.requestId, "review", null, null);
           if (begun === "started") {
             await deps.rateLimit(s.userId, "free").catch(async error => {
               await s.store.fail(input.requestId);
@@ -596,33 +515,16 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
     try {
       const userId = await deps.currentUserId();
       if (!userId) return Response.json({ error: "unauthorized" }, { status: 401, headers });
-      if (request.method !== "GET") {
-        const origin = request.headers.get("origin");
-        if (request.headers.get("sec-fetch-site") === "cross-site" ||
-            (origin !== null && origin !== new URL(request.url).origin)) {
-          return Response.json({ error: "forbidden" }, { status: 403, headers });
-        }
-      }
-      const s = await session(userId);
+      const rejected = crossSiteRejection(request);
+      if (rejected) return rejected;
+      const s = await openChatSession(deps, userId);
       switch (route.action) {
         case "list": return await actions.list(request, s);
         case "start": return await actions.start(request, s);
         default: return await actions[route.action](request, s, route.chatId);
       }
     } catch (error) {
-      if (error instanceof TopicChatError) {
-        const retry: Record<string, string> = error.retryAfterSeconds ? { "Retry-After": String(error.retryAfterSeconds) } : {};
-        return Response.json({ error: error.code }, { status: errorStatus(error.code), headers: { ...headers, ...retry } });
-      }
-      if (error instanceof CreditError) {
-        const status = error.code === "credits_disabled" ? 404 :
-          ["credits_not_enrolled", "benefit_ineligible"].includes(error.code) ? 403 :
-            error.code === "insufficient_credits" ? 409 : 503;
-        return Response.json({ error: error.code, minPoints: TOPIC_CHAT_PRICING.minPoints, maxPoints: TOPIC_CHAT_PRICING.maxPoints },
-          { status, headers });
-      }
-      deps.reportError(error);
-      return Response.json({ error: "assistant_unavailable" }, { status: 503, headers });
+      return chatErrorResponse(error, TOPIC_CHAT_PRICING, deps.reportError);
     }
   };
 }

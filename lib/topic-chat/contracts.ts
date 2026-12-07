@@ -19,8 +19,8 @@ export const TOPIC_CHAT_MAX_EXPRESS = 300;
 /** Free 幫我表達／簡單一點／換個問題 between two answers (design §9.4). */
 export const TOPIC_CHAT_FREE_ASSISTS = 2;
 
-const requestId = z.string().uuid().transform(value => value.toLowerCase());
-const uiLanguage = z.enum(["zh-Hant", "zh-Hans", "ja", "en"]);
+export const requestId = z.string().uuid().transform(value => value.toLowerCase());
+export const uiLanguage = z.enum(["zh-Hant", "zh-Hans", "ja", "en"]);
 const learningDirection = z.enum(["zh-en", "zh-ja"]);
 const topicId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,59}$/);
 const messageId = z.string().uuid().transform(value => value.toLowerCase());

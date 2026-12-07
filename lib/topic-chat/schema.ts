@@ -1,4 +1,5 @@
 import type postgres from "postgres";
+import { onlyIf } from "../ddl";
 
 /**
  * 圖鑑主題對話's tables (tuji@1b8fac93:docs/ATLAS_AI_CONVERSATION_DESIGN.md §9.3).
@@ -37,9 +38,23 @@ export const TOPIC_CHAT_DDL = [
   `UPDATE topic_chats SET review = NULL WHERE review IS NOT NULL AND NOT (review ? 'sentences')`,
   // Points the conversation's replies took, for 目前消耗點數 and the review.
   `ALTER TABLE topic_chats ADD COLUMN IF NOT EXISTS points_spent INT NOT NULL DEFAULT 0`,
-  // One conversation to continue per learning direction.
-  `CREATE UNIQUE INDEX IF NOT EXISTS topic_chats_one_active_idx
-    ON topic_chats(user_id, learning_direction) WHERE status = 'active'`,
+  // 走一遍 shares the table: a topic chat (what shipped apps know) or a scene walk.
+  `ALTER TABLE topic_chats ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'topic'`,
+  onlyIf(`NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'topic_chats'::regclass
+      AND conname = 'topic_chats_kind_check'
+      AND pg_get_constraintdef(oid) LIKE ALL (ARRAY['%''topic''%', '%''scene''%']))`,
+    `ALTER TABLE topic_chats DROP CONSTRAINT IF EXISTS topic_chats_kind_check`,
+    `ALTER TABLE topic_chats ADD CONSTRAINT topic_chats_kind_check CHECK (kind IN ('topic', 'scene'))`),
+  `ALTER TABLE topic_chats ADD COLUMN IF NOT EXISTS scene_route TEXT`,
+  `ALTER TABLE topic_chats ADD COLUMN IF NOT EXISTS scene_revision INT`,
+  `ALTER TABLE topic_chats ADD COLUMN IF NOT EXISTS entry TEXT`,
+  // One topic chat to continue per learning direction, one walk per scene (its topic_id).
+  // The new indexes come first so an older server keeps working during a deploy.
+  `CREATE UNIQUE INDEX IF NOT EXISTS topic_chats_one_active_topic_idx
+    ON topic_chats(user_id, learning_direction) WHERE status = 'active' AND kind = 'topic'`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS topic_chats_one_active_scene_idx
+    ON topic_chats(user_id, topic_id) WHERE status = 'active' AND kind = 'scene'`,
+  `DROP INDEX IF EXISTS topic_chats_one_active_idx`,
   `CREATE INDEX IF NOT EXISTS topic_chats_user_idx ON topic_chats(user_id, learning_direction, updated_at DESC)`,
   `CREATE TABLE IF NOT EXISTS topic_chat_messages (
     id UUID PRIMARY KEY,

@@ -11,6 +11,9 @@ import type {
   ChatReview, ChatStatus, LearningDirection, MessageKind, RequestKind, RequestStatus,
 } from "./contracts";
 
+export type ChatKind = "topic" | "scene";
+export type WalkEntry = "done" | "detail" | "again";
+
 export interface ChatRow {
   id: string;
   userId: string;
@@ -24,6 +27,11 @@ export interface ChatRow {
   answers: number;
   /** Points its replies took. */
   spent: number;
+  /** A topic chat, or a 走一遍 (whose `topicId` is the scene id). */
+  kind: ChatKind;
+  sceneRoute: string | null;
+  sceneRevision: number | null;
+  entry: WalkEntry | null;
 }
 
 export interface MessageRow {
@@ -114,7 +122,16 @@ export interface TopicChatStore {
   stop(chatId: string, requestId: string): Promise<boolean>;
   addSpent(chatId: string, points: number): Promise<void>;
   endChat(userId: string, chatId: string): Promise<ChatRow | null>;
-  deleteChat(userId: string, chatId: string): Promise<boolean>;
+  /** `kind` keeps one kind from deleting the other's chats. */
+  deleteChat(userId: string, chatId: string, kind: ChatKind): Promise<boolean>;
+  /** Starts a 走一遍 and ends the one active on that scene. A resend of the same request id returns the chat it made. */
+  createSceneChat(input: {
+    id: string; userId: string; sceneId: string; sceneRevision: number;
+    routeId: string; entry: WalkEntry; requestId: string;
+  }): Promise<ChatRow>;
+  activeSceneChat(userId: string, sceneId: string): Promise<ChatRow | null>;
+  /** Newest first. */
+  sceneChats(userId: string, options: { sceneId?: string; limit: number }): Promise<ChatRow[]>;
 }
 
 /** A run that crashed leaves its request pending; after this long it no longer blocks the chat. */
@@ -132,7 +149,8 @@ function chatRow(row: postgres.Row): ChatRow {
     id: row.id, userId: row.user_id, learningDirection: row.learning_direction, topicId: row.topic_id,
     topicVersion: row.topic_version, status: row.status, review: row.review ?? null,
     createdAt: row.created_at, updatedAt: row.updated_at, answers: Number(row.answers ?? 0),
-    spent: Number(row.points_spent ?? 0),
+    spent: Number(row.points_spent ?? 0), kind: row.kind, sceneRoute: row.scene_route ?? null,
+    sceneRevision: row.scene_revision ?? null, entry: row.entry ?? null,
   };
 }
 
@@ -163,13 +181,13 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
   return {
     async activeChat(userId, direction) {
       const [row] = await sql.unsafe(`SELECT c.*, ${ANSWERS} FROM topic_chats c
-        WHERE c.user_id = $1 AND c.learning_direction = $2 AND c.status = 'active'`, [userId, direction]);
+        WHERE c.user_id = $1 AND c.learning_direction = $2 AND c.status = 'active' AND c.kind = 'topic'`, [userId, direction]);
       return row ? chatRow(row) : null;
     },
 
     async listChats(userId, direction, limit) {
       const rows = await sql.unsafe(`SELECT c.*, ${ANSWERS} FROM topic_chats c
-        WHERE c.user_id = $1 AND c.learning_direction = $2 ORDER BY c.updated_at DESC LIMIT $3`, [userId, direction, limit]);
+        WHERE c.user_id = $1 AND c.learning_direction = $2 AND c.kind = 'topic' ORDER BY c.updated_at DESC LIMIT $3`, [userId, direction, limit]);
       return rows.map(chatRow);
     },
 
@@ -196,7 +214,7 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
           m.body -> 'pattern' AS pattern, m.body ->> 'text' AS text, m.body -> 'support' AS support
         FROM (
           SELECT id, (row_number() OVER (ORDER BY updated_at DESC))::int AS rank FROM topic_chats
-          WHERE user_id = ${userId} AND learning_direction = ${direction} AND id <> ${exceptChatId}
+          WHERE user_id = ${userId} AND learning_direction = ${direction} AND kind = 'topic' AND id <> ${exceptChatId}
           ORDER BY updated_at DESC LIMIT ${chats}
         ) c
         JOIN LATERAL (
@@ -246,7 +264,7 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
         if (existing.length) return (await chatById(tx, input.userId, existing[0].id))!;
         // Starting over ends the conversation being continued, without a review.
         const ended = await tx`UPDATE topic_chats SET status = 'ended', ended_at = now(), updated_at = now()
-          WHERE user_id = ${input.userId} AND learning_direction = ${input.direction} AND status = 'active'
+          WHERE user_id = ${input.userId} AND learning_direction = ${input.direction} AND kind = 'topic' AND status = 'active'
           RETURNING id`;
         if (ended.length) {
           await tx`UPDATE topic_chat_requests SET status = 'stale', updated_at = now()
@@ -369,9 +387,41 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
       });
     },
 
-    async deleteChat(userId, chatId) {
-      const rows = await sql`DELETE FROM topic_chats WHERE id = ${chatId} AND user_id = ${userId} RETURNING 1`;
+    async deleteChat(userId, chatId, kind) {
+      const rows = await sql`DELETE FROM topic_chats WHERE id = ${chatId} AND user_id = ${userId} AND kind = ${kind} RETURNING 1`;
       return rows.length > 0;
+    },
+
+    async createSceneChat(input) {
+      return sql.begin(async tx => {
+        const existing = await tx`SELECT id FROM topic_chats WHERE created_request_id = ${input.requestId} AND user_id = ${input.userId}`;
+        if (existing.length) return (await chatById(tx, input.userId, existing[0].id))!;
+        const ended = await tx`UPDATE topic_chats SET status = 'ended', ended_at = now(), updated_at = now()
+          WHERE user_id = ${input.userId} AND kind = 'scene' AND topic_id = ${input.sceneId} AND status = 'active'
+          RETURNING id`;
+        if (ended.length) {
+          await tx`UPDATE topic_chat_requests SET status = 'stale', updated_at = now()
+            WHERE chat_id IN ${tx(ended.map(row => row.id))} AND status = 'pending'`;
+        }
+        await tx`INSERT INTO topic_chats
+          (id, user_id, learning_direction, topic_id, topic_version, kind, scene_route, scene_revision, entry, created_request_id)
+          VALUES (${input.id}, ${input.userId}, 'zh-ja', ${input.sceneId}, 1, 'scene', ${input.routeId},
+            ${input.sceneRevision}, ${input.entry}, ${input.requestId})`;
+        return (await chatById(tx, input.userId, input.id))!;
+      });
+    },
+
+    async activeSceneChat(userId, sceneId) {
+      const [row] = await sql.unsafe(`SELECT c.*, ${ANSWERS} FROM topic_chats c
+        WHERE c.user_id = $1 AND c.kind = 'scene' AND c.topic_id = $2 AND c.status = 'active'`, [userId, sceneId]);
+      return row ? chatRow(row) : null;
+    },
+
+    async sceneChats(userId, options) {
+      const rows = await sql.unsafe(`SELECT c.*, ${ANSWERS} FROM topic_chats c
+        WHERE c.user_id = $1 AND c.kind = 'scene' AND ($2::text IS NULL OR c.topic_id = $2)
+        ORDER BY c.updated_at DESC LIMIT $3`, [userId, options.sceneId ?? null, options.limit]);
+      return rows.map(chatRow);
     },
   };
 }

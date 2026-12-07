@@ -279,7 +279,8 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
   async function chatOrThrow(s: Session, chatId: string): Promise<ChatRow> {
     if (!UUID.test(chatId)) throw new TopicChatError("chat_not_found");
     const chat = await s.store.chat(s.userId, chatId);
-    if (!chat) throw new TopicChatError("chat_not_found");
+    // A 走一遍 is not a topic chat, whatever app is asking.
+    if (!chat || chat.kind !== "topic") throw new TopicChatError("chat_not_found");
     return chat;
   }
 
@@ -408,7 +409,7 @@ export function createTopicChatHandler(deps: TopicChatDependencies) {
     },
 
     async delete(_request: Request, s: Session, chatId: string) {
-      if (!UUID.test(chatId) || !await s.store.deleteChat(s.userId, chatId)) throw new TopicChatError("chat_not_found");
+      if (!UUID.test(chatId) || !await s.store.deleteChat(s.userId, chatId, "topic")) throw new TopicChatError("chat_not_found");
       return Response.json({ ok: true }, { headers });
     },
 

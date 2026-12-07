@@ -85,14 +85,20 @@ function transcript(messages: MessageRow[]): WalkTranscriptLine[] {
   }).slice(-PROMPT_LINES);
 }
 
-/** The scene and route a walk plays in the server's copy; null once the copy no longer has them. */
-function playOf(walk: ChatRow): { scene: WalkScene; route: WalkRoute } | null {
+type Play = { scene: WalkScene; route: WalkRoute };
+
+/**
+ * The scene and route a walk plays in the server's copy; null once the copy no
+ * longer has them. Such a walk cannot be read, is left out of the list, and an
+ * active one gives way to a new walk on the next start.
+ */
+function playOf(walk: ChatRow): Play | null {
   const scene = sceneById(walk.topicId);
   const route = scene && walk.sceneRoute ? routeOf(scene, walk.sceneRoute) : null;
   return scene && route ? { scene, route } : null;
 }
 
-function playOrThrow(walk: ChatRow): { scene: WalkScene; route: WalkRoute } {
+function playOrThrow(walk: ChatRow): Play {
   const play = playOf(walk);
   if (!play) throw new TopicChatError("scene_unavailable");
   return play;
@@ -106,11 +112,10 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
   const offerOf = (available: number): ChatOffer =>
     ({ minPoints: SCENE_WALK_PRICING.minPoints, maxPoints: SCENE_WALK_PRICING.maxPoints, available });
 
-  function summary(walk: ChatRow, uiLanguage: UiLanguage): WalkSummary {
-    const play = playOf(walk);
+  function summary(walk: ChatRow, { scene, route }: Play, uiLanguage: UiLanguage): WalkSummary {
     return {
-      id: walk.id, sceneId: walk.topicId, sceneTitle: play ? localized(play.scene.title, uiLanguage) : walk.topicId,
-      routeId: walk.sceneRoute ?? "", routeTitle: play ? localized(play.route.title, uiLanguage) : walk.sceneRoute ?? "",
+      id: walk.id, sceneId: scene.id, sceneTitle: localized(scene.title, uiLanguage),
+      routeId: route.id, routeTitle: localized(route.title, uiLanguage),
       status: walk.status, createdAt: walk.createdAt.toISOString(), updatedAt: walk.updatedAt.toISOString(),
       answers: walk.answers, spent: walk.spent,
     };
@@ -131,7 +136,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
       s.store.messages(walk.id, STATE_MESSAGES), s.store.pending(walk.id), s.store.assistsSinceAnswer(walk.id),
     ]);
     return {
-      walk: summary(walk, uiLanguage),
+      walk: summary(walk, { scene, route }, uiLanguage),
       partner: partnerOf(scene),
       intent: localized(route.intent, uiLanguage),
       messages: messages.map(toMessage),
@@ -260,8 +265,9 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
 
   /**
    * Where a start lands: the walk this request id already started (a resend),
-   * else the active walk on the scene unless a fresh one is asked for, else a
-   * new walk on the next route. When another start on the scene wins the
+   * else the active walk on the scene unless a fresh one is asked for or the
+   * copy no longer has its route, else a new walk on the next route (which ends
+   * the active one). When another start on the scene wins the
    * one-active-walk index at the same moment, this one lands on that walk too.
    */
   async function walkFor(s: ChatSession, scene: WalkScene,
@@ -269,7 +275,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     const resent = await startedBy(s, input.requestId);
     if (resent) return resent;
     const active = input.fresh ? null : await s.store.activeSceneChat(s.userId, scene.id);
-    if (active) return active;
+    if (active && playOf(active)) return active;
     const walked = await s.store.sceneChats(s.userId, { sceneId: scene.id, limit: LIST_LIMIT });
     const route = pickRoute(scene, walked.flatMap(w => w.sceneRoute ? [{ routeId: w.sceneRoute, createdAt: w.createdAt }] : []));
     try {
@@ -290,7 +296,13 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     async list(request: Request, s: ChatSession) {
       const uiLanguage = uiLanguageOf(request);
       const walks = await s.store.sceneChats(s.userId, { limit: LIST_LIMIT });
-      const list: WalkList = { walks: walks.map(walk => summary(walk, uiLanguage)), offer: offerOf(s.balance.available) };
+      const list: WalkList = {
+        walks: walks.flatMap(walk => {
+          const play = playOf(walk);
+          return play ? [summary(walk, play, uiLanguage)] : [];
+        }),
+        offer: offerOf(s.balance.available),
+      };
       return Response.json(list, { headers });
     },
 

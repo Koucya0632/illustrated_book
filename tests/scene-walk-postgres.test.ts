@@ -260,6 +260,32 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.equal(h.wallet.charges.size, 0);
     });
 
+    await t.test("a walk whose route or scene left the copy neither blocks start nor breaks the list", async () => {
+      const h = await harness();
+      const stale = (await h.start()).json.walk.id;
+      // The copy was updated first: the route the active walk plays is gone.
+      await sql`UPDATE topic_chats SET scene_route = 'gone' WHERE id = ${stale}`;
+      const orphan = await store.createSceneChat({
+        id: randomUUID(), userId: h.userId, sceneId: "gone-scene", sceneRevision: 1, routeId: "main", entry: "done", requestId: randomUUID(),
+      });
+      const list = await h.call("GET", "/api/scene-walk?uiLanguage=zh-Hant", { action: "list" });
+      assert.equal(list.status, 200);
+      assert.deepEqual(list.json.walks, []);
+      // Ruling 6: such a walk cannot be read.
+      const read = await h.read(stale);
+      assert.equal(read.status, 404);
+      assert.equal(read.json.error, "scene_unavailable");
+      assert.equal((await h.read(orphan.id)).json.error, "scene_unavailable");
+      const started = await h.start();
+      assert.equal(started.status, 200);
+      assert.notEqual(started.json.walk.id, stale);
+      assert.equal(started.json.walk.routeId, "bento");
+      assert.equal(started.json.messages.length, 1);
+      assert.equal((await store.chat(h.userId, stale))!.status, "ended");
+      const after = await h.call("GET", "/api/scene-walk?uiLanguage=zh-Hant", { action: "list" });
+      assert.deepEqual(after.json.walks.map(w => w.id), [started.json.walk.id]);
+    });
+
     await t.test("an older app revision plays the server copy", async () => {
       const h = await harness();
       const started = await h.start({ sceneRevision: 99 });

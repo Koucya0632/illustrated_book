@@ -37,6 +37,8 @@ POST 不採用客戶端傳入的金額、日期、帳號或環境。跨站瀏覽
 | `AI_CREDITS_MONTHLY_ENABLED` | `false` | 月贈獨立開關 |
 | `AI_CREDITS_CHECK_IN_ENABLED` | `false` | 簽到獨立開關 |
 | `AI_CREDITS_REPLACE_LEGACY_ENABLED` | `false` | 有效永久自動取代舊制，包含有效 Pro |
+| `TOPIC_CHAT_ENABLED` | `false` | 主題對話；另需 `ANTHROPIC_API_KEY`，缺任一個回 404 |
+| `SCENE_WALK_ENABLED` | `false` | 場面走一遍；另需 `TOPIC_CHAT_ENABLED=true` 與 `ANTHROPIC_API_KEY`。開之前先用 `scripts/try-scene-walk.ts` 試演並讓人讀過 |
 | 舊效期環境變數 | 不再生效 | 月贈固定下月重置，簽到永久有效 |
 
 月贈自動更新、簽到永久保留及舊永久直接替換已定稿。更新在帳號鎖內，月份唯一 claim 防重複；同月消費後不補滿，不累積離線月份。有效 Pro 已核定立即轉永久會員點數制，剩餘 Pro 期限不另補點已核定。沒有公開政策寫入入口。

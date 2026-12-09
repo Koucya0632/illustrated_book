@@ -213,7 +213,7 @@ ${ANSWER_TYPE_GUIDE}
 - word_ids: ids of topic words your line or options use, to show as pictures. Only ids from the list.
 - spot: one or two English words naming the broad part of the topic this turn is in — a section of the place, an occasion or a sub-topic, not the item or seat in it ("bakery", "checkout", "park", "ordering", "toasting"). Keep exactly the same words while you stay in that part.`;
 
-const PERSON_RULES = `When you write a sentence for the person to say (an example, an option, a rewritten answer), it is in their role and their voice — not yours.`;
+export const PERSON_RULES = `When you write a sentence for the person to say (an example, an option, a rewritten answer), it is in their role and their voice — not yours.`;
 
 const SIMPLIFY_TASK = `${PERSON_RULES}
 
@@ -222,7 +222,7 @@ The person tapped "make it easier" on your latest turn. Do not change the topic 
 - line / line_reading / line_translation: the same question, said more simply in the language being learned, or all empty if it is already as simple as it can be.
 - options: two or three very easy whole answers, each with label (a short word or phrase), answer, answer_reading, answer_translation.`;
 
-const EXPRESS_TASK = `${PERSON_RULES}
+export const EXPRESS_TASK = `${PERSON_RULES}
 
 The person wrote what they want to say next, often in their own language, and asked how to say it. Write it as one short, natural answer in the language being learned that fits as their reply to your latest turn, at a beginner level, saying what they meant — nothing added or left out.
 - text / reading: the sentence.
@@ -527,13 +527,19 @@ export class ModelFailure extends TopicChatError {
   }
 }
 
-export function createTopicChatModel(client: Anthropic = new Anthropic({ timeout: 30_000, maxRetries: 1 })): TopicChatModel {
-  /**
-   * `translated` lists what of a reply is in the interface language. One that
-   * drifted into another language is asked for once more; on the last try it
-   * is shaped anyway, and the shaping leaves those translations out.
-   */
-  async function call<S extends z.ZodTypeAny, T>(
+export type StructuredCall = <S extends z.ZodTypeAny, T>(
+  lang: Lang, system: string[], prompt: string, schema: S,
+  translated: (parsed: z.infer<S>) => string[], shape: (parsed: z.infer<S>) => T | null,
+) => Promise<Generated<T>>;
+
+/**
+ * One structured model call: the reply is checked against `schema`, then shaped.
+ * `translated` lists what of a reply is in the interface language. One that
+ * drifted into another language is asked for once more; on the last try it
+ * is shaped anyway, and the shaping leaves those translations out.
+ */
+export function createStructuredCaller(client: Anthropic): StructuredCall {
+  return async function call<S extends z.ZodTypeAny, T>(
     lang: Lang, system: string[], prompt: string, schema: S,
     translated: (parsed: z.infer<S>) => string[], shape: (parsed: z.infer<S>) => T | null,
   ): Promise<Generated<T>> {
@@ -573,7 +579,11 @@ export function createTopicChatModel(client: Anthropic = new Anthropic({ timeout
       if (value !== null) return { value, usage };
     }
     throw new ModelFailure("assistant_unavailable", usage);
-  }
+  };
+}
+
+export function createTopicChatModel(client: Anthropic = new Anthropic({ timeout: 30_000, maxRetries: 1 })): TopicChatModel {
+  const call = createStructuredCaller(client);
 
   return {
     turn: request => call(request, [CHAT_RULES, TURN_FIELDS], turnPrompt(request), turnReply, raw => [

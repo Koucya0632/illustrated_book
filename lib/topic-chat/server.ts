@@ -29,6 +29,16 @@ let model: TopicChatModel | undefined;
 const freeLimit = rateLimiter("topic-chat-free", 8, 150, "TOPIC_CHAT_FREE_DAILY_GLOBAL", 5000);
 const replyLimit = rateLimiter("topic-chat-reply", 12, 400, "TOPIC_CHAT_REPLY_DAILY_GLOBAL", 10000);
 
+/** One budget for 主題對話 and 走一遍 together: free steps in one, paid replies in the other. */
+export async function topicChatRateLimit(userId: string, bucket: "free" | "reply"): Promise<void> {
+  try {
+    await (bucket === "reply" ? replyLimit : freeLimit)(userId);
+  } catch (error) {
+    if (!(error instanceof AssistantError)) throw error;
+    throw new TopicChatError(error.code === "rate_limited" ? "rate_limited" : "assistant_unavailable", error.retryAfterSeconds);
+  }
+}
+
 export const handleTopicChatRequest = createTopicChatHandler({
   currentUserId: getCurrentUserIdFast,
   config: userCreditConfig,
@@ -49,14 +59,7 @@ export const handleTopicChatRequest = createTopicChatHandler({
     };
   },
   topicNames: async (uiLanguage, direction) => new Map((await getCategoriesFromDb(uiLanguage, direction)).map(c => [c.id, c.nameZh])),
-  rateLimit: async (userId, bucket) => {
-    try {
-      await (bucket === "reply" ? replyLimit : freeLimit)(userId);
-    } catch (error) {
-      if (!(error instanceof AssistantError)) throw error;
-      throw new TopicChatError(error.code === "rate_limited" ? "rate_limited" : "assistant_unavailable", error.retryAfterSeconds);
-    }
-  },
+  rateLimit: topicChatRateLimit,
   record: entry => createAssistantUsageLog(sqlOrThrow())(entry),
   reportError: error => console.error("[topic-chat] request failed", aiErrorSummary(error)),
 });

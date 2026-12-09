@@ -105,6 +105,12 @@ function fakeWallet(start: number) {
   };
 }
 
+async function walk(store: ReturnType<typeof createTopicChatStore>, userId: string, sceneId: string) {
+  return store.createSceneChat({
+    id: randomUUID(), userId, sceneId, sceneRevision: 1, routeId: "route-1", entry: "done", requestId: randomUUID(),
+  });
+}
+
 test("topic chat against isolated PostgreSQL", { skip: !databaseUrl }, async t => {
   // Never substitute DATABASE_URL.
   const url = new URL(databaseUrl!);
@@ -489,6 +495,69 @@ test("topic chat against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.equal(refused.status, 409);
       assert.equal(refused.json.error, "insufficient_credits");
       assert.equal(h.control.calls.filter(c => c.kind === "reply").length, 0);
+    });
+
+    await t.test("a walk and a topic chat never end each other", async () => {
+      const h = await harness();
+      const store = createTopicChatStore(sql);
+      const a = (await h.start()).json;
+      const w = await walk(store, h.userId, "konbini-checkout");
+      assert.equal(w.kind, "scene");
+      assert.equal(w.topicId, "konbini-checkout");
+      assert.equal(w.learningDirection, "zh-ja");
+      assert.equal((await store.chat(h.userId, a.chat.id))!.status, "active");
+      const b = (await h.start("zoo")).json;
+      assert.equal((await store.chat(h.userId, a.chat.id))!.status, "ended");
+      assert.equal((await store.chat(h.userId, w.id))!.status, "active");
+      assert.equal((await store.activeChat(h.userId, "zh-ja"))!.id, b.chat.id);
+    });
+
+    await t.test("topic chat list, read and delete never see a walk", async () => {
+      const h = await harness();
+      const store = createTopicChatStore(sql);
+      const w = await walk(store, h.userId, "konbini-checkout");
+      const b = (await h.start()).json;
+      const list = await h.call("GET", "/api/topic-chat?learningDirection=zh-ja", { action: "list" });
+      const chats = list.json.chats as unknown as { id: string }[];
+      assert.deepEqual(chats.map(c => c.id), [b.chat.id]);
+      assert.equal(list.json.active, b.chat.id);
+      const read = await h.read(w.id);
+      assert.equal(read.status, 404);
+      assert.equal(read.json.error, "chat_not_found");
+      const del = await h.call("DELETE", `/api/topic-chat/${w.id}`, { action: "delete", chatId: w.id });
+      assert.equal(del.status, 404);
+      assert.ok(await store.chat(h.userId, w.id));
+      assert.equal(await store.deleteChat(h.userId, w.id, "topic"), false);
+      assert.equal(await store.deleteChat(h.userId, w.id, "scene"), true);
+    });
+
+    await t.test("one active walk per scene", async () => {
+      const h = await harness();
+      const store = createTopicChatStore(sql);
+      const w = await walk(store, h.userId, "konbini-checkout");
+      const other = await walk(store, h.userId, "station-ticket");
+      const w2 = await walk(store, h.userId, "konbini-checkout");
+      assert.equal((await store.chat(h.userId, w.id))!.status, "ended");
+      assert.equal((await store.activeSceneChat(h.userId, "konbini-checkout"))!.id, w2.id);
+      assert.equal((await store.activeSceneChat(h.userId, "station-ticket"))!.id, other.id);
+      const all = await store.sceneChats(h.userId, { limit: 10 });
+      assert.equal(all.length, 3);
+      assert.equal(all[0].id, w2.id);
+      assert.deepEqual((await store.sceneChats(h.userId, { sceneId: "konbini-checkout", limit: 10 })).map(c => c.id), [w2.id, w.id]);
+      // A resend of the same request returns the same walk.
+      const requestId = randomUUID();
+      const input = { id: randomUUID(), userId: h.userId, sceneId: "station-ticket", sceneRevision: 1, routeId: "r1", entry: "done" as const, requestId };
+      const first = await store.createSceneChat(input);
+      assert.equal((await store.createSceneChat({ ...input, id: randomUUID() })).id, first.id);
+    });
+
+    await t.test("the schema migrates twice and drops the old index", async () => {
+      await migrateTopicChatSchema(sql);
+      await migrateTopicChatSchema(sql);
+      const names = (await sql`SELECT indexname FROM pg_indexes WHERE tablename = 'topic_chats'`).map(r => r.indexname);
+      assert.ok(names.includes("topic_chats_one_active_topic_idx"));
+      assert.ok(names.includes("topic_chats_one_active_scene_idx"));
+      assert.ok(!names.includes("topic_chats_one_active_idx"));
     });
 
     await t.test("an unknown topic is refused before a chat exists", async () => {

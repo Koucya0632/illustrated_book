@@ -64,7 +64,7 @@ async function reviewFixture(t: TestContext) {
     emoji: "⛰️", color: "green", description: "戶外活動", descriptionEn: "Outdoor activities",
     descriptionJa: "アウトドア", image,
   };
-  function finalize(release: JapanTravelRelease, includeOutdoor = false, mutate?: (entry: any) => void) {
+  function finalize(release: JapanTravelRelease, includeOutdoor = false, mutate?: (entry: any) => void, mutateAll?: (entries: any[]) => void) {
     const file = path.join(finals, `${release}.json`);
     const entries = newJapanTravelWordIds(release).map((id, index) => {
       const ja = `試験${id}`;
@@ -91,6 +91,7 @@ async function reviewFixture(t: TestContext) {
       };
     });
     if (mutate) mutate(entries[0]);
+    if (mutateAll) mutateAll(entries);
     finalized.set(file, Buffer.from(JSON.stringify({ release, evidence, entries, ...(includeOutdoor ? { outdoorActivities } : {}) })));
   }
   const writePlan = (release: JapanTravelRelease, plan: unknown, suffix = "") => {
@@ -132,6 +133,89 @@ test("reviewed Japanese audio preserves explicitly unknown voice and model, with
     fixture.finalize(release, false, mutate);
     await assert.rejects(prepare());
   }
+});
+
+test("only authorized Chugoku examples admit their respective tap limits", async t => {
+  const fixture = await reviewFixture(t);
+  const snapshot = { categories: [{ id: "fixture-live" }, { id: "fixture-second" }], translations: [] };
+  const prepare = (release: JapanTravelRelease) => {
+    const reused = previouslyPublishedJapanWordIds(release).map(id =>
+      ({ id, word: id, category: "fixture-live", image_url: FIXTURE_ASSET_BASE, ja: id }));
+    return prepareJapanPublication(codeRoot, fixture.root, release, snapshot, "database", "storage", reused);
+  };
+  const authorizedSentences: Record<string, string> = {
+    "crane-bird": "We asked where we would be able to watch cranes and leave them undisturbed.",
+    "camel": "We watched the camel stand up, then waited until it began walking before moving on.",
+  };
+  const addTaps = (entry: any, slot: number, language: "en" | "ja", count: number, sentenceOverride?: string) => {
+    const sentence = sentenceOverride ?? Array.from({ length: count }, (_, i) => `字${i}`).join("");
+    const parts = Array.from({ length: count }, (_, i) => sentence.slice(
+      Math.floor(i * sentence.length / count), Math.floor((i + 1) * sentence.length / count),
+    ));
+    entry.examples[slot][language] = sentence;
+    if (language === "ja") entry.examples[slot].audio.sourceText = sentence;
+    entry.examples[slot].clickTranslations[language].spans = parts.map(text => ({
+      text, ...(language === "ja" ? { reading: "じ" } : {}), gloss: { en: "word", ja: "語", zh: "詞" },
+    }));
+  };
+  const release = "travel-chugoku-01";
+  for (const id of ["crane-bird", "camel"]) {
+    const maxTappable = id === "crane-bird" ? 10 : 9;
+    for (const lang of ["en"] as const) {
+      const sentence = authorizedSentences[id];
+      fixture.finalize(release, false, undefined, entries => addTaps(entries.find(e => e.word.id === id), 1, lang, maxTappable, sentence));
+      const plan = await prepare(release);
+      const entry = plan.entries.find(e => e.word.id === id)!;
+      assert.equal(entry.examples[1].spans[lang].filter(s => s.z).length, maxTappable);
+      const file = fixture.writePlan(release, plan, `-${id}-${lang}`);
+      assert.equal(loadPlan(file, fixture.root, release).plan.entries.find((e: { word: { id: string } }) => e.word.id === id)!.examples[1].spans[lang].filter((s: { z?: string }) => s.z).length, maxTappable);
+      fixture.finalize(release, false, undefined, entries => addTaps(entries.find(e => e.word.id === id), 1, lang, maxTappable + 1, sentence));
+      await assert.rejects(prepare(release), /tappable spans are incomplete/);
+      fixture.finalize(release, false, undefined, entries => addTaps(entries.find(e => e.word.id === id), 1, lang, maxTappable, `${sentence} Changed.`));
+      await assert.rejects(prepare(release), /tappable spans are incomplete/);
+      fixture.finalize(release, false, undefined, entries => addTaps(entries.find(e => e.word.id === id), 0, lang, 9, sentence));
+      await assert.rejects(prepare(release), /tappable spans are incomplete/);
+    }
+    fixture.finalize(release, false, undefined, entries => addTaps(entries.find(e => e.word.id === id), 1, "ja", 9));
+    await assert.rejects(prepare(release), /tappable spans are incomplete/);
+  }
+  fixture.finalize(release, false, undefined, entries => {
+    const entry = entries.find(e => e.word.id === "camel");
+    addTaps(entry, 1, "ja", 9);
+    delete entry.examples[1].clickTranslations.ja.spans[8].reading;
+  });
+  await assert.rejects(prepare(release), /tappable spans are incomplete/);
+  fixture.finalize(release, false, undefined, entries => {
+    const entry = entries.find(e => e.word.id === "crane-bird");
+    addTaps(entry, 1, "en", 10, authorizedSentences["crane-bird"]);
+    entry.examples[1].clickTranslations.en.spans[9].gloss.zh = "";
+  });
+  await assert.rejects(prepare(release), /tappable spans are incomplete/);
+  fixture.finalize(release, false, undefined, entries => {
+    const entry = entries.find(e => e.word.id === "crane-bird");
+    addTaps(entry, 1, "ja", 10);
+    delete entry.examples[1].clickTranslations.ja.spans[9].reading;
+  });
+  await assert.rejects(prepare(release), /tappable spans are incomplete/);
+  // At the ordinary valid limit, prove the rejection is the missing reading,
+  // rather than the preceding cases' excess number of tappable spans.
+  fixture.finalize(release, false, undefined, entries => {
+    const entry = entries.find(e => e.word.id === "crane-bird");
+    addTaps(entry, 1, "ja", 8);
+  });
+  const validReadingPlan = await prepare(release);
+  assert.equal(validReadingPlan.entries.find(e => e.word.id === "crane-bird")!.examples[1].spans.ja.filter(s => s.z).length, 8);
+  fixture.finalize(release, false, undefined, entries => {
+    const entry = entries.find(e => e.word.id === "crane-bird");
+    addTaps(entry, 1, "ja", 8);
+    delete entry.examples[1].clickTranslations.ja.spans[7].reading;
+  });
+  await assert.rejects(prepare(release), /tappable spans are incomplete: crane-bird:1\/ja/);
+  fixture.finalize(release, false, undefined, entries => addTaps(entries.find(e => !["crane-bird", "camel"].includes(e.word.id)), 1, "en", 9));
+  await assert.rejects(prepare(release), /tappable spans are incomplete/);
+  const other = "travel-hokkaido-01";
+  fixture.finalize(other, false, entry => addTaps(entry, 1, "en", 9));
+  await assert.rejects(prepare(other), /tappable spans are incomplete/);
 });
 
 test("all 11 finalized batches use the same admission and exact retained R2 prefixes", async t => {
@@ -257,6 +341,44 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]), original);
     assert.deepEqual(await snapshotJapanDependencies(sql, ["snow"]), prior);
     assert.deepEqual(await snapshotJapanDependencies(sql, ["sea-turtle"]), otherPrior);
+    // Exercise the owner-specific Chugoku tap limits through an isolated transaction,
+    // interrupted apply, resume, stored spans, and rollback.
+    const chugoku = "travel-chugoku-01";
+    fixture.finalize(chugoku, false, undefined, entries => {
+      for (const entry of entries) entry.word.category = "fixture-second";
+      for (const id of ["crane-bird", "camel"]) {
+        const example = entries.find(e => e.word.id === id)!.examples[1];
+        const sentence = id === "crane-bird" ?
+          "We asked where we would be able to watch cranes and leave them undisturbed." :
+          "We watched the camel stand up, then waited until it began walking before moving on.";
+        const count = id === "crane-bird" ? 10 : 9;
+        const spans = Array.from({ length: count }, (_, i) => ({ text: sentence.slice(Math.floor(i * sentence.length / count), Math.floor((i + 1) * sentence.length / count)), gloss: { en: "word", ja: "語", zh: "詞" } }));
+        example.en = sentence;
+        example.clickTranslations.en.spans = spans;
+      }
+    });
+    const chugokuBefore = await snapshotJapanCategories(sql, ["fixture-second"]);
+    const chugokuPrior = await snapshotJapanDependencies(sql, previouslyPublishedJapanWordIds(chugoku));
+    const chugokuPlan = await prepareJapanPublication(codeRoot, fixture.root, chugoku, chugokuBefore, hostFingerprint, target.storageFingerprint, chugokuPrior);
+    const chugokuFile = fixture.writePlan(chugoku, chugokuPlan);
+    const mock = memoryStorage();
+    const chugokuDeps = { ...deps, storage: mock.storage, expectedRelease: chugoku };
+    assert.equal((await publishRelease(chugokuFile, { mode: "dry-run" }, chugokuDeps)).status, "dry-run");
+    mock.state.failAfterPuts = 1;
+    await assert.rejects(publishRelease(chugokuFile, { mode: "apply", ...confirmed }, chugokuDeps));
+    const chugokuDir = path.join(fixture.root, "output", `${chugoku}-publication`);
+    const chugokuJournal = path.join(chugokuDir, fs.readdirSync(chugokuDir).find(n => n.startsWith("apply-manifest-"))!);
+    mock.state.failAfterPuts = Infinity;
+    assert.equal((await publishRelease(chugokuFile, { mode: "apply", resume: chugokuJournal, ...confirmed }, chugokuDeps)).status, "applied");
+    for (const id of ["crane-bird", "camel"]) {
+      const sentence = chugokuPlan.entries.find(e => e.word.id === id)!.examples[1].en;
+      const rows = await sql`SELECT count(*)::int AS n FROM sentence_spans WHERE sentence_language = 'en' AND sentence = ${sentence}`;
+      assert.equal(rows[0].n, id === "crane-bird" ? 10 : 9);
+    }
+    assert.equal((await publishRelease(chugokuFile, { mode: "rollback", manifest: chugokuJournal, ...confirmed }, chugokuDeps)).status, "rolled-back-storage-retained");
+    const remaining = await sql`SELECT count(*)::int AS n FROM words WHERE id = ANY(${['crane-bird', 'camel']})`;
+    assert.equal(remaining[0].n, 0);
+
   } finally {
     await lockSql.end();
     await sql.end();

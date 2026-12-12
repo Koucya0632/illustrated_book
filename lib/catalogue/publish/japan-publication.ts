@@ -150,9 +150,12 @@ function namespacePlan(
         if ([en, ja, zh].some(text => !text?.trim()) || english.has(en) || japanese.has(ja) ||
             (cefrLevel !== null && !/^[ABC][12]$/.test(cefrLevel))) throw new Error(`incomplete or duplicated example: ${ownerKey}`);
         english.add(en); japanese.add(ja);
+        const maxEnglishTaps = release !== "travel-chugoku-01" ? 8 :
+          ownerKey === "crane-bird:1" && en === "We asked where we would be able to watch cranes and leave them undisturbed." ? 10 :
+          ownerKey === "camel:1" && en === "We watched the camel stand up, then waited until it began walking before moving on." ? 9 : 8;
         return {
           ownerKey, sortOrder, en, ja, zh, cefrLevel,
-          spans: { en: projectSpans(example, "en", ownerKey), ja: projectSpans(example, "ja", ownerKey) },
+          spans: { en: projectSpans(example, "en", ownerKey, maxEnglishTaps), ja: projectSpans(example, "ja", ownerKey) },
           audio: [audioArtifact(root, release, example.audio, ja, ownerKey, "example")],
         };
       }),

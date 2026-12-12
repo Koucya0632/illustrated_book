@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "tsx --test tests/**/*.test.ts",
+    "test": "node scripts/run-unit-tests.mjs",
     "test:credits:integration": "node scripts/test-credits-integration.mjs",
     "catalogue:check": "tsx scripts/catalogue-check.ts",
     "release:audio:plan": "tsx scripts/release-audio.ts plan",

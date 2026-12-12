@@ -19,7 +19,7 @@ export const JAPAN_PUBLICATION_SOURCES = [
 
 type Pin = { file: string; sha256: string };
 type Image = Pin & { width: number; height: number; license: string; credit: string | null; rights: "approved" };
-type Audio = Pin & { sourceText: string; voice: string; model: string; listening: "pass" };
+type Audio = Pin & { sourceText: string; voice: string | null; model: string | null; listening: "pass" };
 type SourceExample = ExampleSource & { audio: Audio };
 type NewTopic = {
   id: "outdoor-activities";
@@ -84,7 +84,12 @@ function imageArtifact(root: string, release: JapanTravelRelease, image: Image, 
 
 function audioArtifact(root: string, release: JapanTravelRelease, audio: Audio, text: string, owner: string, kind: "headword" | "example") {
   const bytes = pinnedBytes(root, audio);
-  if (audio.listening !== "pass" || audio.sourceText !== text || !text.trim() || !audio.voice?.trim() || !audio.model?.trim()) {
+  // Historical clips may have no surviving provenance for these fields.
+  // Require explicit null for unknown values; omitted, blank or malformed
+  // values are not accepted as review evidence.
+  const knownOrUnknown = (value: unknown) => value === null || (typeof value === "string" && value.trim().length > 0);
+  if (audio.listening !== "pass" || audio.sourceText !== text || !text.trim() ||
+      !knownOrUnknown(audio.voice) || !knownOrUnknown(audio.model)) {
     throw new Error(`Japanese listening review does not match ${owner}`);
   }
   return {

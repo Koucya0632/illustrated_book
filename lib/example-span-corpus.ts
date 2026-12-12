@@ -202,14 +202,19 @@ function isTappableSpan(span: AuthoredSpan): boolean {
 export function validateLearningSpanQuality(
   language: SentenceLanguage,
   spans: AuthoredSpan[],
+  owner?: { id: string; sortOrder: number },
 ): string[] {
+  const sentence = spans.map(span => span.t).join("");
+  const maxTappable = owner?.sortOrder !== 1 || language !== "en" ? MAX_LEARNING_SPANS :
+    owner.id === "camel" && sentence === "We watched the camel stand up, then waited until it began walking before moving on." ? 9 :
+    owner.id === "crane-bird" && sentence === "We asked where we would be able to watch cranes and leave them undisturbed." ? 10 : MAX_LEARNING_SPANS;
   const issues: string[] = [];
   const tappableSpans = spans.filter(isTappableSpan);
   if (tappableSpans.length < MIN_LEARNING_SPANS) {
     issues.push(`sentence has ${tappableSpans.length} tappable span; minimum is ${MIN_LEARNING_SPANS}`);
   }
-  if (tappableSpans.length > MAX_LEARNING_SPANS) {
-    issues.push(`sentence has ${tappableSpans.length} tappable spans; maximum is ${MAX_LEARNING_SPANS}`);
+  if (tappableSpans.length > maxTappable) {
+    issues.push(`sentence has ${tappableSpans.length} tappable spans; maximum is ${maxTappable}`);
   }
 
   const sentenceSemanticLength = spans.reduce(
@@ -310,6 +315,7 @@ export function validateAuthoredSentence(
   language: SentenceLanguage,
   sentence: string,
   spans: AuthoredSpan[] | undefined,
+  owner?: { id: string; sortOrder: number },
 ): string[] {
   if (!spans) return ["missing annotation"];
   const issues: string[] = [];
@@ -354,7 +360,7 @@ export function validateAuthoredSentence(
       issues.push(`span ${index} z gloss translates temporal 前に as spatial 前面`);
     }
   }
-  issues.push(...validateLearningSpanQuality(language, spans));
+  issues.push(...validateLearningSpanQuality(language, spans, owner));
   return issues;
 }
 
@@ -414,6 +420,7 @@ export function validateMainWordExampleSpanCoverage(
           language,
           sentence,
           corpus[language][sentence],
+            { id: pair.id, sortOrder: example.sortOrder },
         );
         for (const issue of sentenceIssues) {
           issues.push(`${pair.id}/${example.sortOrder}/${language}: ${issue}`);

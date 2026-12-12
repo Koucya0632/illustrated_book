@@ -32,9 +32,8 @@ jobs:
         run: |
           set -o pipefail
           npm test 2>&1 | tee test.log
-          # The test script passes a ** glob straight through to the runner. If it ever
-          # matches nothing, every assertion disappears and the job still exits 0 — a
-          # green tick over zero tests. Count them and refuse a suspiciously small run.
+          # Keep the test-count guard even though the test runner enumerates files.
+          # It catches missing suites or unexpectedly small runs.
           # node --test prints the spec reporter on a TTY and TAP when piped, so the
           # count line is "ℹ tests N" locally and "# tests N" here. Matching only the
           # first is how this guard failed the first time it ever ran.

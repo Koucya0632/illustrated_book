@@ -930,3 +930,56 @@ test("mug's warm gloss describes heating the cup", () => {
   assert.equal(spans.map((span) => span.t).join(""), sentence);
   assert.equal(spans.find((span) => span.t === "warm")?.z, "溫熱");
 });
+
+test("nine-tap import exception is tied to the reviewed camel English sentence", async () => {
+  const { validateMainWordExampleSpanCoverage } = await import("../lib/example-span-corpus");
+  const words = ["We", " ", "watched", " the ", "camel", " ", "stand up", ", then ", "waited", " until ", "it", " ", "began", " ", "walking", " before ", "moving on", "."];
+  const tappable = new Set([0, 2, 4, 6, 8, 10, 12, 14, 16]);
+  const spans = words.map((t, i) => tappable.has(i) ? { t, z: "詞", j: "語", e: "word" } : { t });
+  const run = (id: string, slot: number, language: "en" | "ja", parts: typeof spans) => {
+    const sentence = parts.map(s => s.t).join("");
+    const example = { sortOrder: slot, en: sentence, ja: sentence };
+    const corpus = { en: { [sentence]: parts }, ja: { [sentence]: parts } };
+    return validateMainWordExampleSpanCoverage([{ id, examples: [example] }] as never, corpus as never)
+      .filter(issue => issue.includes(`/${language}:`) && issue.includes("maximum"));
+  };
+  assert.deepEqual(run("camel", 1, "en", spans), []);
+  assert.equal(run("camel", 0, "en", spans).length, 1);
+  assert.equal(run("crane-bird", 1, "en", spans).length, 1);
+  assert.equal(run("sandboard", 1, "en", spans).length, 1);
+  assert.equal(run("camel", 1, "ja", spans).length, 1);
+  const changed = spans.map((span, i) => i === 0 ? { ...span, t: "They" } : span);
+  assert.equal(run("camel", 1, "en", changed).length, 1);
+  const ten = spans.map((span, i) => i === 1 ? { ...span, z: "詞", j: "語", e: "word" } : span);
+  assert.equal(run("camel", 1, "en", ten).length, 1);
+  assert.ok(validateAuthoredSentence("en", words.join(""), spans).some(x => x.includes("maximum is 8")));
+});
+
+test("ten-tap import exception is tied to the reviewed crane English sentence", async () => {
+  const { validateMainWordExampleSpanCoverage } = await import("../lib/example-span-corpus");
+  const sentence = "We asked where we would be able to watch cranes and leave them undisturbed.";
+  const reviewedTexts = ["We", " ", "asked", " ", "where", " ", "we", " would be ", "able", " to ", "watch", " ", "cranes", " and ", "leave", " ", "them", " ", "undisturbed", "."];
+  const reviewedTappable = new Set([0, 2, 4, 6, 8, 10, 12, 14, 16, 18]);
+  const reviewedSpans = reviewedTexts.map((t, index) => reviewedTappable.has(index)
+    ? { t, z: "詞", j: "語", e: "word" } : { t });
+  assert.deepEqual(validateAuthoredSentence("en", sentence, reviewedSpans, { id: "crane-bird", sortOrder: 1 }), []);
+  assert.ok(validateAuthoredSentence("en", sentence, reviewedSpans).some(issue => issue.includes("maximum is 8")));
+  const make = (text: string, n: number) => Array.from({ length: n }, (_, i) => ({
+    t: text.slice(Math.floor(i * text.length / n), Math.floor((i + 1) * text.length / n)),
+    z: "詞", j: "語", e: "word",
+  }));
+  const run = (id: string, slot: number, language: "en" | "ja", text: string, count: number) => {
+    const spans = make(text, count);
+    const example = { sortOrder: slot, en: text, ja: text };
+    const corpus = { en: { [text]: spans }, ja: { [text]: spans } };
+    return validateMainWordExampleSpanCoverage([{ id, examples: [example] }] as never, corpus as never)
+      .filter(issue => issue.includes(`/${language}:`) && issue.includes("maximum"));
+  };
+  assert.deepEqual(run("crane-bird", 1, "en", sentence, 10), []);
+  assert.equal(run("crane-bird", 1, "en", sentence, 11).length, 1);
+  assert.equal(run("crane-bird", 1, "en", `${sentence} Changed.`, 10).length, 1);
+  assert.equal(run("crane-bird", 0, "en", sentence, 10).length, 1);
+  assert.equal(run("crane-bird", 1, "ja", sentence, 10).length, 1);
+  assert.equal(run("camel", 1, "en", sentence, 10).length, 1);
+  assert.ok(validateAuthoredSentence("en", sentence, make(sentence, 10)).some(issue => issue.includes("maximum is 8")));
+});

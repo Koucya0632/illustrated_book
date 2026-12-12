@@ -165,13 +165,13 @@ function planDigestMatches(plan: Chubu01Plan) {
   }
 }
 
-export function projectSpans(example: ExampleSource, language: "en" | "ja", owner: string): PublisherSpan[] {
+export function projectSpans(example: ExampleSource, language: "en" | "ja", owner: string, maxTappable: 8 | 9 | 10 = 8): PublisherSpan[] {
   const spans = example.clickTranslations[language].spans;
   if (!spansCoverSentence(spans, example[language])) {
     throw new Error(`spans do not reproduce the sentence: ${owner}/${language}`);
   }
   const taps = spans.filter(span => span.gloss);
-  if (taps.length < 2 || taps.length > 8 || taps.some(({ gloss, reading }) =>
+  if (taps.length < 2 || taps.length > maxTappable || taps.some(({ gloss, reading }) =>
     !gloss?.zh?.trim() || !gloss.ja?.trim() || !gloss.en?.trim() || (language === "ja" && !reading?.trim()))) {
     throw new Error(`tappable spans are incomplete: ${owner}/${language}`);
   }

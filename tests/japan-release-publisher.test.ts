@@ -64,7 +64,7 @@ async function reviewFixture(t: TestContext) {
     emoji: "⛰️", color: "green", description: "戶外活動", descriptionEn: "Outdoor activities",
     descriptionJa: "アウトドア", image,
   };
-  function finalize(release: JapanTravelRelease, includeOutdoor = false) {
+  function finalize(release: JapanTravelRelease, includeOutdoor = false, mutate?: (entry: any) => void) {
     const file = path.join(finals, `${release}.json`);
     const entries = newJapanTravelWordIds(release).map((id, index) => {
       const ja = `試験${id}`;
@@ -90,6 +90,7 @@ async function reviewFixture(t: TestContext) {
         image, audio: audio(ja), examples,
       };
     });
+    if (mutate) mutate(entries[0]);
     finalized.set(file, Buffer.from(JSON.stringify({ release, evidence, entries, ...(includeOutdoor ? { outdoorActivities } : {}) })));
   }
   const writePlan = (release: JapanTravelRelease, plan: unknown, suffix = "") => {
@@ -99,6 +100,39 @@ async function reviewFixture(t: TestContext) {
   };
   return { root, finalize, writePlan };
 }
+
+test("reviewed Japanese audio preserves explicitly unknown voice and model, without weakening checks", async t => {
+  const fixture = await reviewFixture(t);
+  const release = "travel-chugoku-01";
+  const snapshot = { categories: [{ id: "fixture-live" }, { id: "fixture-second" }], translations: [] };
+  const reused = previouslyPublishedJapanWordIds(release).map(id =>
+    ({ id, word: id, category: "fixture-live", image_url: FIXTURE_ASSET_BASE, ja: id }));
+  const prepare = () => prepareJapanPublication(codeRoot, fixture.root, release, snapshot, "database", "storage", reused);
+  fixture.finalize(release, false, entry => { entry.audio.voice = null; entry.examples[0].audio.model = null; });
+  const plan = await prepare();
+  assert.equal(plan.entries[0].headwordAudio[0].voice, null);
+  assert.equal(plan.entries[0].headwordAudio[0].model, "fixture");
+  assert.equal(plan.entries[0].examples[0].audio[0].model, null);
+  assert.equal(plan.entries[0].examples[0].audio[0].voice, "fixture");
+  const oldPublisher = structuredClone(plan);
+  oldPublisher.publisherSources["lib/catalogue/publish/japan-publication.ts"] = "0".repeat(64);
+  const { planDigest: _oldDigest, ...oldContent } = oldPublisher;
+  const oldPlan = fixture.writePlan(release, { ...oldContent, planDigest: digest(oldContent) }, "-old-publisher");
+  assert.throws(() => loadPlan(oldPlan, fixture.root, release), /differs from finalized content or publisher source/);
+  const invalid = [
+    (e: any) => { delete e.audio.voice; },
+    (e: any) => { delete e.audio.model; },
+    (e: any) => { e.audio.voice = "  "; },
+    (e: any) => { e.audio.model = 42; },
+    (e: any) => { e.audio.listening = "pending"; },
+    (e: any) => { e.audio.sourceText = "wrong"; },
+    (e: any) => { e.audio.sha256 = "0".repeat(64); },
+  ];
+  for (const mutate of invalid) {
+    fixture.finalize(release, false, mutate);
+    await assert.rejects(prepare());
+  }
+});
 
 test("all 11 finalized batches use the same admission and exact retained R2 prefixes", async t => {
   const fixture = await reviewFixture(t);
@@ -168,7 +202,11 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     const confirmed = { confirmHost: hostFingerprint, confirmStorage: target.storageFingerprint };
     const original = await snapshotJapanCategories(sql, ["fixture-second"]);
     const release = "travel-hokkaido-02";
-    fixture.finalize(release, true);
+    fixture.finalize(release, true, entry => {
+      entry.audio.voice = null;
+      entry.audio.model = null;
+      entry.examples[0].audio.model = null;
+    });
     const prior = await snapshotJapanDependencies(sql, previouslyPublishedJapanWordIds(release));
     const plan = await prepareJapanPublication(codeRoot, fixture.root, release, original, hostFingerprint, target.storageFingerprint, prior);
     const file = fixture.writePlan(release, plan);
@@ -195,6 +233,11 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second"]), original);
     assert.equal((await sql`SELECT count(*)::int AS n FROM words WHERE status = 'published' AND audio_url IS NULL AND id <> ALL(${['snow', 'sea-turtle']})`)[0].n, newJapanTravelWordIds(release).length);
     assert.equal((await sql`SELECT count(*)::int AS n FROM word_example_media WHERE locale = 'ja-JP'`)[0].n, plan.summary.examples);
+    const unknownHeadword = (await sql`SELECT model, metadata FROM word_media WHERE word_id = ${plan.entries[0].word.id} AND kind = 'audio'`)[0];
+    assert.equal(unknownHeadword.model, null);
+    assert.equal(unknownHeadword.metadata.voice, null);
+    const unknownExample = (await sql`SELECT m.model FROM word_example_media m JOIN word_examples e ON e.id = m.example_id WHERE e.word_id = ${plan.entries[0].word.id} AND e.sort_order = 0 AND m.locale = 'ja-JP'`)[0];
+    assert.equal(unknownExample.model, null);
 
     const other = "travel-okinawa-01";
     fixture.finalize(other, true);

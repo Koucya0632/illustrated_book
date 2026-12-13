@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cases from './fixtures/study-choice-cases.json';
-import { assembleStudyChoices, choiceHash, choiceKey, choiceRandom, choiceReserve, choicesConflict, prepareChoiceCandidates, StudyChoiceSession, type StudyChoiceCandidate } from '../lib/study-choices';
+import { assembleStudyChoices, choiceHash, choiceKey, choiceRandom, choiceReserve, choicesConflict, prepareChoiceCandidates, hasReviewedChoicePool, validReviewedQueueResponse, StudyChoiceSession, type StudyChoiceCandidate } from '../lib/study-choices';
 import { attachChoiceExclusions, buildChoiceCandidates, candidateWord, explainScore, type CandidateMeta } from '../lib/distractors';
 const word = (label: string, gloss = '', tier = 1, weight = 1): StudyChoiceCandidate => ({ wordId: label, label, gloss, language: 'en', tier, weight });
 const target = word('washbasin', '洗手台');
@@ -25,6 +25,24 @@ test('tiers are exhausted in order and then reserves fill missing choices', () =
   const choices = assembleStudyChoices(target, [word('spoon', '', 1), word('fork', '', 2), word('kettle', '', 3)], 42);
   assert.deepEqual(new Set(choices), new Set(['washbasin', 'spoon', 'fork', 'kettle']));
   assert.equal(assembleStudyChoices(target, [word('spoon')], 42).length, 4);
+});
+test('reviewed pools never add bundled reserve, including retries and sparse input', () => {
+  const reviewed=[word('spoon'),word('fork'),word('plate')];
+  assert.equal(hasReviewedChoicePool(target,reviewed),true);
+  assert.equal(hasReviewedChoicePool(target,reviewed.slice(0,2)),false);
+  assert.equal(hasReviewedChoicePool(target,[null]),false);
+  for(let seed=0;seed<100;seed++) assert.deepEqual(new Set(assembleStudyChoices(target,reviewed,seed,['spoon','fork'],false)),new Set(['washbasin','spoon','fork','plate']));
+  assert.throws(()=>assembleStudyChoices(target,reviewed.slice(0,2),42,[],false),/Insufficient/);
+  assert.equal(assembleStudyChoices(target,reviewed.slice(0,2),42).length,4);
+});
+test('scoped response requires its marker and a complete reviewed pool before presentation', () => {
+  const item={word:{id:'washbasin',word:'washbasin',chinese:'洗手台',target_language:'en'},reviewedChoicesOnly:true,choiceCandidates:[word('spoon'),word('fork'),word('plate')]};
+  const scopeRevision='10000000-0000-4000-8000-000000000001';
+  assert.equal(validReviewedQueueResponse({scopeRevision,queue:[item]}),true);
+  assert.equal(validReviewedQueueResponse({scopeRevision,queue:[{...item,reviewedChoicesOnly:undefined}]}),false);
+  assert.equal(validReviewedQueueResponse({scopeRevision,queue:[{...item,choiceCandidates:[word('spoon')]}]}),false);
+  assert.equal(validReviewedQueueResponse({queue:[{}]},true),false);
+  assert.equal(validReviewedQueueResponse({queue:[{}]}),true);
 });
 test('portable random and hash contract', () => {
   const rng = choiceRandom(42);

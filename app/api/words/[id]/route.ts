@@ -1,4 +1,5 @@
 import { regionalCatalogueActive } from "@/lib/australian-word-variants";
+import { explicitAtlasWordsRoute } from "@/lib/explicit-atlas-words-route";
 import { NextResponse } from "next/server";
 import { getLearningWord } from "@/lib/data";
 import { legacyRentalWordVisible } from "@/lib/australian-categories";
@@ -17,6 +18,8 @@ export const revalidate = 300;
 // server-only, so the client fetches it through here). Localized via `?lang=`.
 export async function GET(req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
+  const blocked = await explicitAtlasWordsRoute(req, params.id);
+  if (blocked) return blocked;
   const lang = readLang(req) as UiLang;
   const learning = readLearningDirection(req) as LearningDirection;
   try {

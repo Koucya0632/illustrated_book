@@ -1,0 +1,11 @@
+{
+  "tax-file-number": {"zh-Hant":"稅務檔案號碼","zh-Hans":"税务档案号码","ja":"オーストラリアの税務当局が個人に発行する番号。","en":"A personal number issued by Australia's tax authority for tax and retirement matters."},
+  "proof-of-enrolment": {"zh-Hant":"在學證明","zh-Hans":"在学证明","ja":"学校や大学に在籍していることを証明する書類。","en":"A document confirming that a person is enrolled at an institution."},
+  "student-portal": {"zh-Hant":"學生入口網站","zh-Hans":"学生入口网站","ja":"授業の情報や学生向けの手続きを確認できるウェブサイト。","en":"A website where a student accesses course information and services."},
+  "route-map": {"zh-Hant":"路線圖","zh-Hans":"路线图","ja":"交通の路線、駅や乗り換えを示す図。","en":"A diagram showing transport lines, stations, and connections."},
+  "student-id-card": {"zh-Hant":"學生證","zh-Hans":"学生证","ja":"学校や大学の学生であることを示すカード。","en":"A card issued by an institution to identify one of its students."},
+  "student-services-desk": {"zh-Hant":"學生服務櫃台","zh-Hans":"学生服务柜台","ja":"学生が手続きや生活について相談できる窓口。","en":"A campus counter where students can ask for help and advice."},
+  "superannuation": {"zh-Hant":"退休金","zh-Hans":"退休金","ja":"オーストラリアで老後に備えて積み立てる仕組み。","en":"Money accumulated for retirement through contributions and investment in Australia."},
+  "transit-ic-card": {"zh-Hant":"新南威爾斯州指定公共交通網路的儲值卡","zh-Hans":"新南威尔士州指定公共交通网络的储值卡","ja":"ニューサウスウェールズ州の指定された公共交通で使う交通系ICカード。","en":"A smartcard for selected public transport services in New South Wales."},
+  "orientation": {"zh-Hant":"新生說明會","zh-Hans":"新生说明会","ja":"新入生が学校の施設やサービス、手続きについて知るための説明会。","en":"An event that introduces new students to their institution, its services, and facilities."}
+}

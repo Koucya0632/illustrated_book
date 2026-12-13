@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
+import { createScopedStudyQueueRoute } from "@/lib/scoped-study-queue-route";
+import { scopedAtlasEnabled } from "@/lib/scoped-atlas-availability";
+import { getVerifiedScopedSession } from "@/lib/scoped-auth-session";
+import { scopedSessionActive } from "@/lib/scoped-session-db";
+import { getSql } from "@/lib/db";
 import { parseIntParam } from "@/lib/http/int-param";
 import { australianImage, australianStudyHint, australianVariant } from "@/lib/australian-word-variants";
+import { textPracticeCue, usesTextPractice } from "@/lib/australian-text-practice";
+import { australianDefinition } from "@/lib/australian-definition-corrections";
 import { toZhHans } from "@/lib/opencc";
 import { readTimezone } from "@/lib/timezone";
 import { getCurrentUserIdFast } from "@/lib/current-user";
@@ -34,10 +41,20 @@ import { checkStudyList, wordListLimits } from "@/lib/word-lists/policy";
 import { pickAtlasDefinition, pickAtlasGloss } from "@/lib/atlas/gloss";
 import { hintDefinition } from "@/lib/study-hint";
 import { readLang, readLearningDirection } from "@/lib/cache-headers";
+import { legacyTextCueUrl } from "@/lib/australian-legacy-practice";
 import { compressedJson } from "@/lib/http/compress";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const scopedQueue = createScopedStudyQueueRoute({
+  includePublishedBaseline: true,
+  enabled: scopedAtlasEnabled,
+  authenticatedSession: getVerifiedScopedSession,
+  sessionActive: scopedSessionActive,
+  sql: getSql,
+  answerSigningKey: () => process.env.ATLAS_SCOPED_ANSWER_SIGNING_KEY ?? "",
+});
 
 function addStats(
   a: Awaited<ReturnType<typeof studyStats>>,
@@ -170,6 +187,8 @@ function savedCommunityToStudyQueue(
 }
 
 export async function GET(req: Request) {
+  const scoped = await scopedQueue(req);
+  if (scoped) return scoped;
   const t0 = performance.now();
   // Best-effort early bail: if the browser already gave up on this request
   // (page nav, tab close, double-click), don't bother spinning up the
@@ -359,21 +378,29 @@ export async function GET(req: Request) {
       : [];
     const localizedPublic = (await localizeStudyQueue(queue, uiLang)).map((item) => {
       const variant = australianVariant(item.word.id, direction);
+      const textPromptOnly = usesTextPractice(item.word.id, direction);
+      const image = australianImage(item.word.id, direction);
+      const legacyCue = legacyTextCueUrl(req.url, item.word.id, direction, uiLang);
+      const prompt = textPracticeCue(item.word.id, direction, uiLang, item.word.chinese);
+      const correctedDefinition = image || variant || textPromptOnly ? australianDefinition(item.word.id, direction, uiLang) : undefined;
+      const correctedGloss = uiLang === "en" && correctedDefinition ? correctedDefinition : prompt;
       if (!variant) {
-        const image = australianImage(item.word.id, direction);
-        return image ? { ...item, word: { ...item.word, image_url: image } } : item;
+        return image || legacyCue || textPromptOnly || correctedDefinition ? { ...item, word: { ...item.word, chinese: correctedGloss, ...(correctedDefinition ? { definition: hintDefinition(correctedGloss, correctedDefinition) } : {}), ...(image || legacyCue ? { image_url: legacyCue ?? image } : {}), ...(textPromptOnly ? { text_prompt_only: true } : {}) } } : item;
       }
       const gloss = uiLang === "zh-Hans" ? toZhHans(variant.gloss["zh-Hant"]) : variant.gloss[uiLang];
+      const variantPrompt = textPracticeCue(item.word.id, direction, uiLang, gloss);
+      const variantGloss = uiLang === "en" && correctedDefinition ? correctedDefinition : variantPrompt;
       return {
         ...item,
         card: { ...item.card, back: variant.headword },
         word: {
           ...item.word,
           word: variant.headword,
-          chinese: gloss,
-          image_url: variant.imageUrl,
+          chinese: variantGloss,
+          image_url: legacyCue ?? variant.imageUrl,
+          ...(textPromptOnly ? { text_prompt_only: true } : {}),
           pronunciation: variant.pronunciation,
-          definition: australianStudyHint(variant, uiLang, gloss),
+          definition: correctedDefinition ? hintDefinition(variantGloss, correctedDefinition) : australianStudyHint(variant, uiLang, gloss),
         },
       };
     });

@@ -8,6 +8,7 @@ import { useSettings } from "@/components/SettingsProvider";
 import { useT } from "@/components/I18n";
 import FavoriteButton from "@/components/FavoriteButton";
 import { WordTile } from "@/components/tuji/ui";
+import { CulturalExtension } from "./CulturalExtension";
 import { PERSONAL_FEATURES_ENABLED } from "@/lib/features";
 
 // Progressive disclosure: render PAGE_SIZE tiles up-front, then expose a
@@ -16,11 +17,14 @@ import { PERSONAL_FEATURES_ENABLED } from "@/lib/features";
 // the "all" chip (~468 words) — the previous render dumped every tile at
 // once.
 const PAGE_SIZE = 60;
+// Remains unreachable until scoped catalogue capability and UI lifecycle are approved.
+const CULTURAL_EXTENSION_UI_ENABLED = false;
 
 export default function CardsBrowser() {
-  const all = useWords();
+  const words = useWords();
+  const all = useMemo(() => words.filter((word) => !word.mainlineExcluded), [words]);
   const categories = useCategories();
-  const { showZh } = useSettings();
+  const { showZh, uiLang } = useSettings();
   const t = useT();
   const [cat, setCat] = useState<string>("all");
   const [visible, setVisible] = useState(PAGE_SIZE);
@@ -66,6 +70,8 @@ export default function CardsBrowser() {
           </Link>
         )}
       </header>
+
+      {CULTURAL_EXTENSION_UI_ENABLED && <CulturalExtension uiLang={uiLang} />}
 
       {/* Category chips */}
       <div className="no-scrollbar -mx-5 mb-5 flex gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">

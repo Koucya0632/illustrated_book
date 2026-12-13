@@ -1,0 +1,36 @@
+{
+  "class-journal": {
+    "zh-Hant": "班級日誌",
+    "zh-Hans": "班级日志",
+    "ja": "クラスの出来事や出欠、日直の記録を書くノート。",
+    "en": "A notebook for recording a class's daily activities and attendance."
+  },
+  "class-timetable": {
+    "zh-Hant": "課表",
+    "zh-Hans": "课表",
+    "ja": "曜日ごとに授業の科目や順番を示す表。",
+    "en": "A schedule showing the subjects and order of lessons."
+  },
+  "report-card": {
+    "zh-Hant": "成績單",
+    "zh-Hans": "成绩单",
+    "ja": "学習の成績や先生からの評価を記した学校の書類。",
+    "en": "A school record of a student's performance."
+  },
+  "school-communication-notebook": {
+    "zh-Hant": "聯絡簿",
+    "zh-Hans": "联络簿",
+    "ja": "学校と家庭の間で予定や伝言をやり取りするノート。",
+    "en": "A notebook for messages between school and home."
+  },
+  "subway": {
+    "zh-Hant": "地鐵", "zh-Hans": "地铁",
+    "ja": "都市部で主に地下を走る鉄道。",
+    "en": "A city railway that runs mainly underground."
+  },
+  "maglev-train": {
+    "zh-Hant": "磁浮列車", "zh-Hans": "磁浮列车",
+    "ja": "磁力で車体を浮かせて走る鉄道。",
+    "en": "A train that floats above its guideway using magnetic force."
+  }
+}

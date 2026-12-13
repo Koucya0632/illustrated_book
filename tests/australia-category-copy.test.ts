@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 import {applyAustralianCategoryCopy} from '../lib/australian-category-copy';
+import {applyAustralianCategoryImage} from '../lib/australian-category-images';
 import {localizeCategory} from '../lib/word-localize';
 import type {Category} from '../types';
 import type {UiLang} from '../lib/settings';
@@ -26,13 +27,27 @@ test('Japan, unscoped, unknown IDs and invalid direction retain the exact baseli
  const input=base('office');for(const direction of ['zh-ja',undefined,'invalid'] as const)assert.equal(applyAustralianCategoryCopy(input,'en',direction as never),input);
  const other=base('kitchen');assert.equal(applyAustralianCategoryCopy(other,'ja','zh-en'),other);
 });
+test('P0 Australian descriptions stop describing Japan without renaming either topic',()=>{
+ for(const id of ['station-commuting','convenience-store']){
+  const input=base(id);
+  for(const lang of ['zh-Hant','zh-Hans','ja','en'] as UiLang[]){
+   const out=applyAustralianCategoryCopy(input,lang,'zh-en');
+   assert.equal(out.name,input.name);assert.equal(out.nameZh,input.nameZh);
+   assert.doesNotMatch(out.description,/日本|Japan/i);
+   assert.equal(applyAustralianCategoryCopy(input,lang,'zh-ja'),input);
+   const legacy=applyAustralianCategoryCopy(input,lang,undefined);
+   assert.equal(legacy.name,input.name);assert.equal(legacy.nameZh,input.nameZh);
+   assert.doesNotMatch(legacy.description,/日本|Japan/i);
+  }
+ }
+});
 const src=ts.createSourceFile('categories-db.ts',fs.readFileSync(new URL('../lib/categories-db.ts',import.meta.url),'utf8'),ts.ScriptTarget.Latest,true);
 const decl=src.statements.find(s=>ts.isFunctionDeclaration(s)&&s.name?.text==='getCategoriesFromDb');assert(decl);
 const js=ts.transpileModule(decl.getText(src).replace(/^export\s+/,''),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
 function loader(db:'ok'|'absent'|'empty'|'failed'){
  const category=base('office');const row={id:'office',name:category.name,name_zh:category.nameZh,emoji:category.emoji,description:category.description,
  description_en:category.descriptionEn,color:category.color,image_url:category.imageUrl,translations:{ja:{name:'元の日本語',description:'日本の説明'}}};
- const deps={filterAustralianCategories:(cats:Category[])=>cats,variants:{},regionalCatalogueActive:false,staticCategories:[category],localizeCategory,applyAustralianCategoryCopy,
+ const deps={filterAustralianCategories:(cats:Category[])=>cats,variants:{},regionalCatalogueActive:false,staticCategories:[category],localizeCategory,applyAustralianCategoryCopy,applyAustralianCategoryImage,
  getSql:()=>db==='absent'?null:{},readCatalogueTopics:async()=>{if(db==='failed')throw Error('db');return db==='empty'?[]:[row]}};
  return new Function(...Object.keys(deps),`${js}\nreturn getCategoriesFromDb`)(...Object.values(deps)) as (lang:UiLang,direction?:'zh-en'|'zh-ja')=>Promise<Category[]>;
 }

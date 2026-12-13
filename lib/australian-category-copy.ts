@@ -12,9 +12,33 @@ const australia:Record<string,Copy>={
  'identity-documents':{en:{name:'Documents and Tax Numbers',description:'Identity documents, certificates and tax numbers.'},zh:{name:'證件與稅務號碼',description:'身分證件、證明文件與稅務號碼。'},ja:{name:'身分証明書と納税者番号',description:'身分証明書、各種証明書や納税者番号。'}},
 };
 
-/** `zh-en` is the current explicit Australia selection. Unscoped legacy and
- * Japan requests keep their existing copies and object identity. */
+// These P0 topics need regional descriptions, but their names have not been
+// approved for renaming. Preserve both existing name fields exactly.
+const australiaDescriptions: Record<string, { en: string; zh: string; ja: string }> = {
+ 'station-commuting': {
+  en: 'Station access, tickets, platforms and passenger information.',
+  zh: '車站通行、交通票卡、候車設施與行車資訊。',
+  ja: '駅の利用、乗車券、ホームや運行情報。',
+ },
+ 'convenience-store': {
+  en: 'Shopping, payment and common convenience-store facilities.',
+  zh: '便利商店購物、付款與常見店內設備。',
+  ja: 'コンビニでの買い物、支払いと店内設備。',
+ },
+};
+
+/** `zh-en` is the current explicit Australia selection. Japan requests retain
+ * their existing copies; unscoped legacy requests get neutral descriptions
+ * for station-commuting and convenience-store and otherwise stay unchanged. */
 export function applyAustralianCategoryCopy(category:Category,lang:UiLang,direction?:LearningDirection):Category {
+ const descriptionOnly = australiaDescriptions[category.id];
+ // Older clients do not identify a destination on category requests.  A
+ // neutral description is safe for both countries; assuming Japan makes an
+ // Australian user's shelf explicitly describe the wrong place.
+ if (descriptionOnly && (direction === 'zh-en' || direction === undefined)) {
+  const description = lang === 'en' ? descriptionOnly.en : lang === 'ja' ? descriptionOnly.ja : descriptionOnly.zh;
+  return {...category, description: lang === 'zh-Hans' ? toZhHans(description) : description, descriptionEn: descriptionOnly.en};
+ }
  if(direction!=='zh-en')return category;
  const copy=australia[category.id];if(!copy)return category;
  const display=lang==='en'?copy.en:lang==='ja'?copy.ja:copy.zh;

@@ -1,4 +1,5 @@
 import { australianRentalGate } from "./catalogue/australian-rental-gate";
+import { australianMainlineExcludedIds } from "./australian-mainline";
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { hiddenAustralianIds, australianVariantsCacheKey, regionalCatalogueActive } from "./australian-word-variants";
@@ -42,6 +43,7 @@ export interface DueCard {
     word: string;
     chinese: string;
     image_url: string;
+    text_prompt_only?: boolean;
     pronunciation: string;
     reading?: string;
     readingSegments?: FuriganaSegment[];
@@ -230,6 +232,11 @@ export async function fetchDue(
     : sql``;
   const wordIds = filter.wordIds;
   const wordFilter = wordIds ? sql`AND c.word_id = ANY(${wordIds})` : sql``;
+  // Explicit personal lists and spot requests still teach the chosen word;
+  // the automatic Australian new queue excludes Japan-specific references.
+  const automaticNewFilter = filter.wordListId || wordIds
+    ? sql``
+    : sql`AND NOT (c.deck_key = 'image-en' AND c.word_id = ANY(${australianMainlineExcludedIds}))`;
   const reviewWordIds = (filter.reviewWordIds ?? []).filter((id) => id.length > 0);
   const reviewCatFilter = !cats.length
     ? sql``
@@ -336,6 +343,7 @@ export async function fetchDue(
       ${listFilter}
       ${wordFilter}
       ${regionFilter}
+      ${automaticNewFilter}
     ORDER BY c.id ASC
     LIMIT ${newBudget}
   `) as unknown as Record<string, unknown>[]) : [];
@@ -583,6 +591,12 @@ async function studyStatsRaw(
       : ucCatFilter;
   const hiddenIds = hiddenAustralianIds(deckKey === "image-ja" ? "zh-ja" : "zh-en");
   const regionFilter = sql`AND ${australianRentalGate(sql, sql`c.word_id`)} ${hiddenIds.length ? sql`AND NOT (c.word_id = ANY(${hiddenIds}))` : sql``}`;
+  // Keep already studied excluded words in total/seen so existing progress is
+  // retained; omit only unseen exclusions from the automatic new count.
+  const totalMainlineFilter = deckKey === "image-en" ? sql`
+    AND (NOT (c.word_id = ANY(${australianMainlineExcludedIds})) OR EXISTS (
+      SELECT 1 FROM user_cards uc WHERE uc.user_id = ${userId}::uuid AND uc.card_id = c.id
+    ))` : sql``;
   const [totalRows, seenRows, dueRows, todayNewRows, byStatus] = await Promise.all([
     sql`
       SELECT count(*)::int AS total
@@ -592,6 +606,7 @@ async function studyStatsRaw(
         AND c.deck_key = ${deckKey}
       ${catFilter}
       ${regionFilter}
+      ${totalMainlineFilter}
     ` as Promise<{ total: number }[]>,
     sql`
       SELECT count(*)::int AS seen
@@ -676,6 +691,9 @@ async function categoryProgressRaw(
   const sql = requireSql();
   const hiddenIds = hiddenAustralianIds(deckKey === "image-ja" ? "zh-ja" : "zh-en");
   const regionFilter = sql`AND ${australianRentalGate(sql, sql`c.word_id`)} ${hiddenIds.length ? sql`AND NOT (c.word_id = ANY(${hiddenIds}))` : sql``}`;
+  const progressMainlineFilter = deckKey === "image-en"
+    ? sql`AND (NOT (c.word_id = ANY(${australianMainlineExcludedIds})) OR uc.card_id IS NOT NULL)`
+    : sql``;
   return sql<CategoryProgressRow[]>`
     SELECT w.category                 AS category,
            count(*)::int              AS total,
@@ -687,6 +705,7 @@ async function categoryProgressRaw(
     WHERE w.deleted_at IS NULL AND w.status = 'published'
       AND c.deck_key = ${deckKey}
       ${regionFilter}
+      ${progressMainlineFilter}
     GROUP BY w.category
   `;
 }

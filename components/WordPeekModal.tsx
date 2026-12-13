@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { WordTile } from "@/components/tuji/ui";
 import PronunciationButton from "@/components/PronunciationButton";
 import { useT } from "@/components/I18n";
-import { useSettings } from "@/components/SettingsProvider";
+import { useAtlasSelection,useSettings } from "@/components/SettingsProvider";
+import { atlasRequestPath,atlasResponseMatches } from "@/lib/atlas-request";
 import type { Word } from "@/types";
 
 // Compact "peek" at a word's key content, opened after answering a study card
@@ -14,18 +15,21 @@ import type { Word } from "@/types";
 export default function WordPeekModal({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT();
   const { uiLang, learningDirection } = useSettings();
+  const scope = useAtlasSelection();
   const [word, setWord] = useState<Word | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setWord(null);
     fetch(
-      `/api/words/${id}?lang=${encodeURIComponent(uiLang)}&learning=${encodeURIComponent(learningDirection)}`,
+      atlasRequestPath(`/api/words/${encodeURIComponent(id)}?lang=${encodeURIComponent(uiLang)}&learning=${encodeURIComponent(learningDirection)}`,scope,uiLang),
+      scope ? {cache:"no-store"} : undefined,
     )
       .then((r) => (r.ok ? r.json() : null))
       .then((w) => {
-        if (alive) setWord(w);
+        if (alive && atlasResponseMatches(w,scope)) setWord(w);
       })
       .catch(() => {})
       .finally(() => {
@@ -34,7 +38,7 @@ export default function WordPeekModal({ id, onClose }: { id: string; onClose: ()
     return () => {
       alive = false;
     };
-  }, [id, learningDirection, uiLang]);
+  }, [id, learningDirection, uiLang,scope]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

@@ -12,7 +12,7 @@ import "server-only";
 import type postgres from "postgres";
 import { getSql } from "@/lib/db";
 import { hiddenAustralianIds, visibleInDirection } from "@/lib/australian-word-variants";
-import type { WordListRefusal } from "./policy";
+import { checkStudyList, wordListLimits, type WordListAccess, type WordListRefusal } from "./policy";
 
 type Lang = "en" | "ja";
 type Exec = postgres.Sql | postgres.TransactionSql;
@@ -116,6 +116,20 @@ export async function getWordList(userId: string, listId: string): Promise<WordL
 /** Where the list sits in its owner's order, for the lock rule. */
 export async function wordListIndex(userId: string, list: WordListRow): Promise<number> {
   return (await orderedIds(requireSql(), userId, list.targetLanguage)).indexOf(list.id);
+}
+
+export async function readScopedStudyList(
+  tx: postgres.TransactionSql, userId: string, lang: Lang, listId: string, access: WordListAccess,
+) {
+  const ids = await orderedIds(tx,userId,lang);
+  const index = ids.indexOf(listId);
+  if (index < 0) return {status:404 as const,error:"not_found"};
+  const refusal = checkStudyList(access,index >= wordListLimits(access).lists);
+  if (refusal) return refusal;
+  const rows = await tx`SELECT i.word_id FROM user_word_list_items i JOIN user_word_lists l ON l.id=i.list_id
+    WHERE l.id=${listId}::uuid AND l.user_id=${userId}::uuid AND l.target_language=${lang}
+    ORDER BY i.word_id`;
+  return {wordIds:rows.map(row => String(row.word_id))};
 }
 
 export async function createWordList(

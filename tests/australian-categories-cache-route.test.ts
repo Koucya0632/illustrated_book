@@ -10,7 +10,7 @@ const src=ts.createSourceFile("route.ts",fs.readFileSync(new URL("../app/api/cat
 const decl=src.statements.find(s=>ts.isFunctionDeclaration(s)&&s.name?.text==="GET");assert(decl);
 const js=ts.transpileModule(decl.getText(src).replace(/^export\s+/,""),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
 function route(active:boolean,fail=false){
- let direction:string|undefined;let presets:readonly {id:string}[]|undefined;const deps={NextResponse,publicJson,readLang,readDestinationScope,learningDirectionFor,topicPresetsFor,regionalCatalogueActive:active,localizeTopicPresets:(_l:string,_s:Set<string>,p:readonly {id:string}[])=>{presets=p;return []},getCategoriesFromDb:async(_lang:string,d:string|undefined)=>{direction=d;if(fail)throw Error("unavailable");return [{id:"mug"}]}};
+ let direction:string|undefined;let presets:readonly {id:string}[]|undefined;const deps={NextResponse, explicitAtlasCategoriesRoute: async () => undefined,publicJson,readLang,readDestinationScope,learningDirectionFor,topicPresetsFor,regionalCatalogueActive:active,localizeTopicPresets:(_l:string,_s:Set<string>,p:readonly {id:string}[])=>{presets=p;return []},getCategoriesFromDb:async(_lang:string,d:string|undefined)=>{direction=d;if(fail)throw Error("unavailable");return [{id:"mug"}]}};
  return {GET:new Function(...Object.keys(deps),`${js}\nreturn GET`)(...Object.values(deps)),direction:()=>direction,presets:()=>presets?.map(p=>p.id)};
 }
 test("active category route is no-store and propagates direction",async()=>{

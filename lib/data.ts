@@ -8,7 +8,10 @@ import australianOnlyIds from "@/data/australian-only-word-ids.json";
 import type { AustralianWordVariants } from "./australian-word-variants";
 import { australianRentalBatchReady, australianRentalGate } from "./catalogue/australian-rental-gate";
 import { AUSTRALIAN_RENTAL_WORDS, australianRentalBatchActive, filterIncompleteRentalRows } from "./australian-categories";
-import { applyAustralianImage, applyAustralianVariant, australianVariant, visibleInDirection } from "./australian-word-variants";
+import { applyAustralianImage, applyAustralianVariant, australianImage, australianVariant, visibleInDirection } from "./australian-word-variants";
+import { hasDedicatedTextPracticeCue, textPracticeCue, usesTextPractice } from "./australian-text-practice";
+import { applyAustralianDefinition } from "./australian-definition-corrections";
+import { excludedFromAustralianMainline } from "./australian-mainline";
 import { dbEnabled, getSql } from "./db";
 import { CATALOGUE_REVALIDATE_SECONDS } from "./catalogue-cache";
 import { publicFallbackWords as staticWords } from "./words";
@@ -34,6 +37,8 @@ import type {
   WordStatus,
 } from "@/types";
 import { primaryChinese } from "@/types";
+import type { DestinationId } from "./destinations";
+import type { TransactionSql } from "postgres";
 
 // Raw row shape from the v2 JOIN query. Everything jsonb_agg / array_agg
 // produces is nullable when no children exist, so we coerce in `rowToWord`.
@@ -189,6 +194,72 @@ const SHARD_WARN_BYTES = 1024 * 1024;
 // jsonb. With ≤ a few thousand rows and the per-child word_id indexes this
 // stays at one round trip and EXPLAIN shows it as a single Sort + nested-
 // loop with hash-aggregated children, not N+1.
+// Keep this SQL in lockstep with the legacy inline callback below; its exact
+// source must remain stable because Next includes callback.toString() in the
+// legacy data-cache identity. The contract test compares both SQL templates.
+async function fetchCatalogueShardUncached(
+  shard: number | null,
+  connection?: NonNullable<ReturnType<typeof getSql>>,
+  wordIds?: readonly string[],
+): Promise<{ ord: number; entry: RawEntry }[]> {
+    const sql = connection ?? getSql();
+    if (!sql) return [];
+    const rows = (await sql`
+      SELECT
+        o.ord,
+        w.id, w.word, w.also_known_as, w.category, w.part_of_speech,
+        w.pronunciation, w.audio_url, w.image_url, w.cefr_level, w.status,
+        w.collocations, w.note, w.etymology, w.chinese_definition, w.forms,
+        (SELECT jsonb_agg(jsonb_build_object(
+                  'language',   d.language,
+                  'definition', d.definition,
+                  'cefr_level', d.cefr_level,
+                  'sort_order', d.sort_order
+                ) ORDER BY d.language, d.sort_order)
+         FROM word_definitions d WHERE d.word_id = w.id) AS definitions,
+        (SELECT jsonb_agg(jsonb_build_object(
+                  'sentence',     e.sentence,
+                  'cefr_level',   e.cefr_level,
+                  'sort_order',   e.sort_order,
+                  'audio_by_locale', (SELECT jsonb_object_agg(m.locale, m.url) FROM word_example_media m WHERE m.example_id = e.id),
+                  'translations', (SELECT jsonb_object_agg(t.language, t.translation)
+                                   FROM word_example_translations t
+                                   WHERE t.example_id = e.id)
+                ) ORDER BY e.sort_order)
+         FROM word_examples e WHERE e.word_id = w.id) AS examples,
+        (SELECT jsonb_agg(jsonb_build_object(
+                  'word_id',       r.target_word_id,
+                  'relation_type', r.relation_type,
+                  'note',          r.note
+                ))
+         FROM word_relations r WHERE r.source_word_id = w.id) AS relations,
+        (SELECT array_agg(tag_id ORDER BY tag_id) FROM word_tags WHERE word_id = w.id) AS tags,
+        (SELECT jsonb_object_agg(m.locale, m.url)
+         FROM word_media m
+         WHERE m.word_id = w.id AND m.kind = 'audio' AND m.locale IS NOT NULL) AS audio_by_locale,
+        (SELECT jsonb_object_agg(lt.field || '|' || lt.language, lt.value)
+         FROM word_localized_texts lt WHERE lt.word_id = w.id) AS localized_texts
+      FROM (
+        SELECT w.id, row_number() OVER (ORDER BY w.category, w.word)::int AS ord
+        FROM words w
+        WHERE w.deleted_at IS NULL AND w.status = 'published'
+          AND ${australianRentalGate(sql, sql`w.id`)}
+          ${wordIds ? sql`AND w.id=ANY(${wordIds}::text[])` : sql``}
+      ) o
+      JOIN words w ON w.id = o.id
+      ${shard === null ? sql`` : sql`WHERE mod(abs(hashtext(o.id)), ${CATALOGUE_SHARDS}) = ${shard}`}
+      ORDER BY o.ord
+    `) as unknown as (Row & { ord: number })[];
+    const entries = rows.map((r) => ({ ord: r.ord, entry: rowToWord(r) }));
+    const bytes = Buffer.byteLength(JSON.stringify(entries));
+    if (bytes > SHARD_WARN_BYTES) {
+      console.warn(
+        `[data] catalogue shard ${shard} is ${bytes} bytes; raise CATALOGUE_SHARDS before it reaches the 2 MB data-cache limit`,
+      );
+    }
+    return entries;
+}
+
 const fetchShardFromDb = unstable_cache(
   async (shard: number): Promise<{ ord: number; entry: RawEntry }[]> => {
     const sql = getSql();
@@ -294,6 +365,114 @@ const fetchAllFromDb = memoizeOnInstance<void, RawEntry[]>(async () => {
     .map((s) => s.entry));
 });
 
+/**
+ * Unprojected, fresh main-catalogue input for a future explicitly scoped atlas.
+ * This path MUST NOT use the legacy direction-based projections, in-process
+ * memo, Next data cache, or a static fallback. It does not enable regional
+ * candidates; callers must separately validate region, review and media.
+ * Internal only: do not export or serialize these entries. They do not apply
+ * destination visibility, entitlement, or media-review policy. A future
+ * in-module service must enforce those gates before any output. Public routes
+ * continue to reject explicit scope until that boundary exists.
+ */
+async function explicitRawEntriesInTransaction(
+  connection: NonNullable<ReturnType<typeof getSql>>,
+): Promise<ReadonlyArray<RawEntry>> {
+  const shards = await Promise.all(
+    Array.from({ length: CATALOGUE_SHARDS }, (_, shard) => fetchCatalogueShardUncached(shard, connection)),
+  );
+  const rows = filterIncompleteRentalRows(shards.flat()
+    .sort((a, b) => a.ord - b.ord)
+    .map((s) => s.entry));
+  if (!australianRentalBatchActive(australianVariants as AustralianWordVariants) ||
+      !(await australianRentalBatchReady(connection))) {
+    return rows.filter((row) => !(AUSTRALIAN_RENTAL_WORDS as readonly string[]).includes(row.word.id));
+  }
+  return rows;
+}
+
+async function getExplicitAtlasRawEntriesUncached(): Promise<ReadonlyArray<RawEntry>> {
+  const sql = getSql();
+  if (!dbEnabled() || !sql) throw new Error("explicit atlas requires the database");
+  return sql.begin(async (transaction) => {
+    await transaction`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+    return explicitRawEntriesInTransaction(transaction as unknown as NonNullable<ReturnType<typeof getSql>>);
+  });
+}
+
+/**
+ * Internal input only: NOT a regional projection or permission to publish.
+ * The scoped reader keeps source rows, target terms and baseline annotations
+ * in one fresh snapshot. It intentionally does not accept or activate any
+ * content registry and is not exported to clients or public route handlers.
+ */
+async function getExplicitAtlasWordInputSnapshotUncached(
+  wordId: string,
+  destination: "japan" | "australia",
+  learning: LearningDirection,
+): Promise<{ destination: "japan" | "australia"; learning: LearningDirection; source: RawEntry; terms: (TermRow & { language: "en" | "ja" })[]; spans: SpanRow[]; readyToPublish: false }> {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(wordId) ||
+      (destination !== "japan" && destination !== "australia") ||
+      (learning !== "zh-en" && learning !== "zh-ja")) {
+    throw new Error("invalid explicit atlas scope");
+  }
+  const sql = getSql();
+  if (!dbEnabled() || !sql) throw new Error("explicit atlas requires the database");
+  return sql.begin(async (transaction) => {
+    await transaction`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY`;
+    const connection = transaction as unknown as NonNullable<ReturnType<typeof getSql>>;
+    const entries = await explicitRawEntriesInTransaction(connection);
+    const source = entries.find((entry) => entry.word.id === wordId);
+    if (!source) throw new Error("explicit atlas word unavailable");
+    const terms = await connection<(TermRow & { language: "en" | "ja" })[]>`
+      SELECT word_id, term, language, reading, pronunciation, reading_segments
+      FROM word_terms WHERE word_id = ${wordId} AND language IN ('en','ja')
+    `;
+    // A later reviewed projection requires both languages, independent of the
+    // selected learning direction. Duplicate/missing terms fail closed.
+    for (const language of ["en", "ja"] as const) {
+      const matches = terms.filter((term) => term.language === language);
+      if (matches.length !== 1 || !matches[0].term?.trim()) throw new Error("explicit atlas bilingual terms unavailable");
+    }
+    if (!source.word.examples.length || source.word.examples.some((example) =>
+      !example.en?.trim() || !example.translations?.ja?.trim())) {
+      throw new Error("explicit atlas bilingual sentences unavailable");
+    }
+    const sentences = (["en", "ja"] as const).flatMap((language) => {
+      const values = [
+        ...source.word.examples.map((example) => language === "ja" ? example.translations.ja : example.en),
+        ...source.word.definitions.filter((definition) => definition.language === language).map((definition) => definition.definition),
+      ].filter((sentence): sentence is string => typeof sentence === "string" && !!sentence.trim());
+      if (values.length === 0) throw new Error("explicit atlas bilingual sentences unavailable");
+      return [...new Set(values)].map((sentence) => ({ language, sentence }));
+    });
+    const spans = await connection<SpanRow[]>`
+      SELECT s.sentence_language, s.sentence, s.text, s.base_form, s.part_of_speech,
+        s.reading, s.word_id, t.pronunciation,
+        (SELECT jsonb_object_agg(g.language, g.gloss) FROM sentence_span_glosses g
+          WHERE g.sentence_language = s.sentence_language AND g.sentence = s.sentence
+            AND g.sort_order = s.sort_order) AS glosses
+      FROM sentence_spans s
+      LEFT JOIN word_terms t ON t.word_id = s.word_id AND t.language = s.sentence_language
+        AND lower(t.term) = lower(s.text)
+      WHERE s.version >= ${MIN_SPANS_VERSION} AND (
+        (s.sentence_language = 'en' AND s.sentence = ANY(${sentences.filter((s) => s.language === "en").map((s) => s.sentence)}))
+        OR (s.sentence_language = 'ja' AND s.sentence = ANY(${sentences.filter((s) => s.language === "ja").map((s) => s.sentence)})))
+      ORDER BY s.sentence_language, s.sentence, s.sort_order
+    `;
+    // A partial annotation is not a complete input. This structural check is
+    // not a review of meaning, visibility, entitlement or media rights.
+    for (const { language, sentence } of sentences) {
+      const rows = spans.filter((span) => span.sentence_language === language && span.sentence === sentence);
+      if (!rows.length || rows.some((span) => typeof span.text !== "string" || !span.text) ||
+          rows.map((span) => span.text).join("") !== sentence) {
+        throw new Error("explicit atlas bilingual spans unavailable");
+      }
+    }
+    return {destination, learning, source, terms, spans, readyToPublish: false as const};
+  });
+}
+
 async function getAllRawEntries(requireDatabase = false): Promise<RawEntry[]> {
   if (!dbEnabled()) {
     return staticWords.filter((w) => !australianOnlyIds.includes(w.id)).map((w) => ({ word: w, localizedTexts: {} }));
@@ -337,11 +516,11 @@ export async function getAllLearningWords(
   return raw.flatMap((r) => {
     if (!visibleInDirection(r.word.id, direction)) return [];
     const variant = australianVariant(r.word.id, direction);
-    const word = applyAustralianImage(applyAustralianVariant(
+    const word = applyAustralianDefinition(applyAustralianImage(applyAustralianVariant(
       localizeWord(r.word, lang, r.localizedTexts, jaGloss?.get(r.word.id)?.term),
       lang,
       variant,
-    ), direction);
+    ), direction), direction, lang, !!(variant?.imageUrl || australianImage(r.word.id, direction)));
     const term = terms.get(word.id);
     if (targetLanguage === "ja" && !term) return [];
     return [{
@@ -434,10 +613,8 @@ interface SpanRow {
  * example sentences plus its `targetDefinition` — so there is no join to a
  * source table and no way to pair an annotation with the wrong sentence.
  */
-const getSpanRowsCached = unstable_cache(
-  async (language: string, sentences: string[]): Promise<SpanRow[]> => {
-    const sql = getSql();
-    if (!sql || sentences.length === 0) return [];
+async function readSpanRows(sql: NonNullable<ReturnType<typeof getSql>>, language: string, sentences: string[]) {
+    if (!sentences.length) return [];
     return sql<SpanRow[]>`
       SELECT
         s.sentence_language, s.sentence,
@@ -464,6 +641,12 @@ const getSpanRowsCached = unstable_cache(
         AND s.version >= ${MIN_SPANS_VERSION}
       ORDER BY s.sentence, s.sort_order
     `;
+}
+
+const getSpanRowsCached = unstable_cache(
+  async (language: string, sentences: string[]): Promise<SpanRow[]> => {
+    const sql = getSql();
+    return sql ? readSpanRows(sql, language, sentences) : [];
   },
   // v2: the cached blob gained `pronunciation`. Reusing v1 would serve rows
   // without the column until the tag happened to be revalidated.
@@ -474,13 +657,14 @@ const getSpanRowsCached = unstable_cache(
 async function spansForSentences(
   language: string,
   sentences: string[],
+  readRows = getSpanRowsCached,
 ): Promise<Map<string, GlossSpanRow[]>> {
   const out = new Map<string, GlossSpanRow[]>();
   const wanted = [...new Set(sentences.filter(Boolean))];
-  if (!dbEnabled() || wanted.length === 0) return out;
+  if (wanted.length === 0) return out;
   let rows: SpanRow[];
   try {
-    rows = await getSpanRowsCached(language, wanted);
+    rows = await readRows(language, wanted);
   } catch (err) {
     // An un-annotated sentence and an unreachable annotation look the same on
     // screen — plain text — so this must never take the detail down with it.
@@ -530,17 +714,33 @@ export async function getLearningWord(
   const raw = await getAllRawEntries(direction === "zh-ja");
   const hit = raw.find((r) => r.word.id === id);
   if (!hit || !visibleInDirection(id, direction)) return undefined;
+  const gloss = (await jaGlossTermMap(lang))?.get(id)?.term;
+  return projectLearningDetail(hit, lang, direction, (await targetTermMap(direction)).get(id), gloss);
+}
+
+function regionalProjectionDirection(destination: DestinationId | undefined, learning: LearningDirection) {
+  return destination === undefined ? learning : destination === "australia" ? "zh-en" : "zh-ja";
+}
+
+function wordForDisplay(hit: RawEntry, lang: UiLang, direction: LearningDirection, gloss?: string, destination?: DestinationId) {
+  const regionalDirection = regionalProjectionDirection(destination, direction);
+  const variant = direction === "zh-en" ? australianVariant(hit.word.id, regionalDirection) : undefined;
+  const base = applyAustralianDefinition(applyAustralianImage(applyAustralianVariant(
+    localizeWord(hit.word, lang, hit.localizedTexts, gloss), lang, variant,
+  ), regionalDirection), direction === "zh-en" ? regionalDirection : direction, lang,
+  !!(variant?.imageUrl || australianImage(hit.word.id, regionalDirection)));
+  return {base, variant};
+}
+
+async function projectLearningDetail(
+  hit: RawEntry, lang: UiLang, direction: LearningDirection, term?: TermRow, gloss?: string,
+  baseline?: {destination: DestinationId; readSpans: typeof spansForSentences},
+): Promise<Word | undefined> {
+  const id = hit.word.id;
   // Same gloss rule as the two list paths: the headline is the ja headword,
   // and the explanatory ja definition drops to the explainer line under it.
-  const jaGloss = await jaGlossTermMap(lang);
-  const variant = australianVariant(id, direction);
-  const base = applyAustralianImage(applyAustralianVariant(
-    localizeWord(hit.word, lang, hit.localizedTexts, jaGloss?.get(id)?.term),
-    lang,
-    variant,
-  ), direction);
+  const {base, variant} = wordForDisplay(hit, lang, direction, gloss, baseline?.destination);
   const targetLanguage = targetLanguageFor(direction);
-  const term = (await targetTermMap(direction)).get(id);
   if (!term && targetLanguage === "ja") return undefined;
 
   const japaneseDefinition = hit.word.definitions
@@ -553,6 +753,7 @@ export async function getLearningWord(
         ? japaneseDefinition
         : undefined
       : base.englishDefinition;
+  const dropAustralianAudio = targetLanguage === "ja" || baseline?.destination === "japan";
   let examples =
     targetLanguage === "ja"
       ? base.examples
@@ -567,7 +768,12 @@ export async function getLearningWord(
             en: "",
             target: example.translations.ja.trim(),
           }))
-      : base.examples.map((example) => ({ ...example, target: example.en }));
+      : base.examples.map((example) => ({
+        ...example, target: example.en,
+        ...(dropAustralianAudio && example.audioUrls ? {audioUrls:Object.fromEntries(
+          Object.entries(example.audioUrls).filter(([locale]) => locale !== "en-AU"),
+        )} : {}),
+      }));
   if (lang === "ja" || lang === "en") {
     // Monolingual mode (UI language == sentence language): a gloss that
     // merely repeats the displayed sentence is noise — blank it so clients
@@ -584,7 +790,7 @@ export async function getLearningWord(
   // and the 譯義 line. Both are sentences in the language being learned, both
   // are fetched by their own text, so an annotation can never be paired with a
   // sentence it does not describe.
-  const annotated = await spansForSentences(targetLanguage, [
+  const annotated = await (baseline?.readSpans ?? spansForSentences)(targetLanguage, [
     ...examples.map((e) => e.target ?? ""),
     targetDefinition ?? "",
   ]);
@@ -613,7 +819,7 @@ export async function getLearningWord(
 
   return {
     ...base,
-    audioUrls: targetLanguage === "ja" && base.audioUrls
+    audioUrls: dropAustralianAudio && base.audioUrls
       ? Object.fromEntries(Object.entries(base.audioUrls).filter(([locale]) => locale !== "en-AU"))
       : base.audioUrls,
     // A 日文 learner already reads the ja definition as the 譯義 line above; the
@@ -646,7 +852,7 @@ export async function getWordsByCategory(
   direction: LearningDirection = "zh-en",
 ): Promise<Word[]> {
   const all = await getAllLearningWords(lang, direction);
-  return all.filter((w) => w.category === categoryId);
+  return all.filter((w) => w.category === categoryId && !excludedFromAustralianMainline(w.id, direction));
 }
 
 // Lite shape for list-view consumers (WordsProvider). Drops definitions,
@@ -658,41 +864,118 @@ export async function getAllCardWords(
   direction: LearningDirection = "zh-en",
 ): Promise<CardWord[]> {
   const raw = await getAllRawEntries(direction === "zh-ja");
-  const targetLanguage = targetLanguageFor(direction);
   const terms = await targetTermMap(direction);
   const jaGloss = await jaGlossTermMap(lang);
+  return raw.flatMap(hit => {
+    const word = projectCardWord(hit, lang, direction, terms.get(hit.word.id), jaGloss?.get(hit.word.id)?.term);
+    return word ? [word] : [];
+  });
+}
+
+function projectCardWord(
+  hit: RawEntry, lang: UiLang, direction: LearningDirection, term?: TermRow, gloss?: string, destination?: DestinationId,
+): CardWord | undefined {
+  const id = hit.word.id;
+  const regionalDirection = regionalProjectionDirection(destination, direction);
+  if (!visibleInDirection(id, regionalDirection)) return undefined;
+  const targetLanguage = targetLanguageFor(direction);
+  if (targetLanguage === "ja" && !term) return undefined;
+  const {base: word, variant} = wordForDisplay(hit, lang, direction, gloss, destination);
   // Only the locales the active deck can actually play: Japanese words use
   // the ja-JP clip, English words the US/UK pair (the on-device accent
   // setting picks between them). Keeps the lite payload — and its CDN cache
   // key — independent of the client's accent choice.
-  const wanted = targetLanguage === "ja" ? ["ja-JP"] : ["en-US", "en-GB", "en-AU"];
-  return raw.flatMap((r) => {
-    if (!visibleInDirection(r.word.id, direction)) return [];
-    const variant = australianVariant(r.word.id, direction);
-    const w = applyAustralianImage(applyAustralianVariant(
-      localizeWord(r.word, lang, r.localizedTexts, jaGloss?.get(r.word.id)?.term),
-      lang,
-      variant,
-    ), direction);
-    const term = terms.get(w.id);
-    // Japanese mode only exposes concepts with a real Japanese target term.
-    if (targetLanguage === "ja" && !term) return [];
-    const audioUrls = w.audioUrls
-      ? Object.fromEntries(wanted.filter((l) => w.audioUrls![l]).map((l) => [l, w.audioUrls![l]]))
-      : {};
-    return [{
-      id: w.id,
-      word: variant?.headword ?? term?.term ?? w.word,
-      chinese: w.chinese,
-      imageUrl: w.imageUrl,
-      category: w.category,
-      pronunciation: variant?.pronunciation ?? term?.pronunciation ?? term?.reading ?? w.pronunciation,
-      reading: term?.reading ?? undefined,
-      readingSegments: term?.reading_segments ?? undefined,
-      targetLanguage,
-      audioUrls: Object.keys(audioUrls).length ? audioUrls : undefined,
-    }];
+  const wanted = targetLanguage === "ja" ? ["ja-JP"] : destination === "japan" ? ["en-US", "en-GB"] : ["en-US", "en-GB", "en-AU"];
+  const audioUrls = word.audioUrls
+    ? Object.fromEntries(wanted.filter(locale => word.audioUrls![locale]).map(locale => [locale, word.audioUrls![locale]]))
+    : {};
+  return {
+    id,
+    word: variant?.headword ?? term?.term ?? word.word,
+    // A lite catalogue word can also seed an older client's study UI.
+    // Keep its prompt safe in every UI language, just like the queue.
+    chinese: hasDedicatedTextPracticeCue(id, regionalDirection)
+      ? textPracticeCue(id, regionalDirection, lang, word.chinese)
+      : word.chinese,
+    imageUrl: word.imageUrl,
+    ...(usesTextPractice(id, regionalDirection) ? { textPromptOnly: true } : {}),
+    ...(excludedFromAustralianMainline(id, regionalDirection) ? { mainlineExcluded: true } : {}),
+    category: word.category,
+    pronunciation: variant?.pronunciation ?? term?.pronunciation ?? term?.reading ?? word.pronunciation,
+    reading: term?.reading ?? undefined,
+    readingSegments: term?.reading_segments ?? undefined,
+    targetLanguage,
+    audioUrls: Object.keys(audioUrls).length ? audioUrls : undefined,
+  };
+}
+
+type BrowseScope = {destination: DestinationId; learning: LearningDirection; ui: UiLang};
+
+async function readBrowseTerms(tx: TransactionSql, ids: string[], scope: BrowseScope) {
+  const language = targetLanguageFor(scope.learning);
+  const terms = await tx<(TermRow & {language:"en"|"ja"})[]>`
+    SELECT word_id,term,reading,pronunciation,reading_segments,language
+    FROM word_terms WHERE word_id=ANY(${ids}) AND (language=${language} OR (${scope.ui}='ja' AND language='ja'))`;
+  return {
+    target: new Map(terms.filter(term => term.language === language).map(term => [term.word_id,term])),
+    gloss: new Map(terms.filter(term => scope.ui === "ja" && term.language === "ja").map(term => [term.word_id,term.term])),
+  };
+}
+
+/** Published official entries outside the active reviewed batch. Read only
+ * the lite fields and resolve the country independently of learning language. */
+export async function readAtlasBaselineCards(tx: TransactionSql, scope: BrowseScope, replacedIds: string[], onlyIds?: string[]) {
+  const rows = await tx<Row[]>`
+    SELECT w.id,w.word,w.also_known_as,w.category,w.part_of_speech,w.pronunciation,w.audio_url,
+      w.image_url,w.cefr_level,w.status,w.chinese_definition,ARRAY[]::text[] AS collocations,
+      (SELECT jsonb_agg(jsonb_build_object('language',d.language,'definition',d.definition,
+          'cefr_level',d.cefr_level,'sort_order',d.sort_order) ORDER BY d.language,d.sort_order)
+        FROM word_definitions d WHERE d.word_id=w.id) AS definitions,
+      (SELECT jsonb_object_agg(m.locale,m.url)
+        FROM word_media m WHERE m.word_id=w.id AND m.kind='audio' AND m.locale IS NOT NULL) AS audio_by_locale,
+      (SELECT jsonb_object_agg(lt.field || '|' || lt.language,lt.value)
+        FROM word_localized_texts lt WHERE lt.word_id=w.id) AS localized_texts
+    FROM words w WHERE w.status='published' AND w.deleted_at IS NULL AND NOT (w.id=ANY(${replacedIds}::text[]))
+      ${onlyIds ? tx`AND w.id=ANY(${onlyIds}::text[])` : tx``}
+      AND ${australianRentalGate(tx,tx`w.id`)}
+    ORDER BY w.category,w.word,w.id`;
+  const regionalDirection = regionalProjectionDirection(scope.destination, scope.learning);
+  const visible = rows.filter(row => visibleInDirection(row.id,regionalDirection));
+  const terms = await readBrowseTerms(tx,visible.map(row => row.id),scope);
+  return visible.flatMap(row => {
+    const hit = rowToWord(row);
+    const term = terms.target.get(row.id);
+    const card = projectCardWord(hit,scope.ui,scope.learning,term,terms.gloss.get(row.id),scope.destination);
+    if (!card) return [];
+    const {base} = wordForDisplay(hit,scope.ui,scope.learning,terms.gloss.get(row.id),scope.destination);
+    const cueSources = [card.chinese,base.chineseDefinition].filter((cue): cue is string => !!cue?.trim());
+    return [{card,cueSources,terms:[row.word,...row.also_known_as,...hit.word.definitions.map(entry => entry.definition),term?.reading ?? ""]}];
   });
+}
+
+export async function readAtlasBaselineDetails(tx: TransactionSql, scope: BrowseScope, ids: string[], annotations: boolean) {
+  const regionalDirection = regionalProjectionDirection(scope.destination, scope.learning);
+  const visible = ids.filter(id => visibleInDirection(id,regionalDirection));
+  if (!visible.length) return [];
+  const connection = tx as unknown as NonNullable<ReturnType<typeof getSql>>;
+  const rows = await fetchCatalogueShardUncached(null,connection,visible);
+  const terms = await readBrowseTerms(tx,rows.map(row => row.entry.word.id),scope);
+  const details = await Promise.all(rows.map(async ({entry}) => {
+    const id = entry.word.id;
+    const word = await projectLearningDetail(entry,scope.ui,scope.learning,terms.target.get(id),terms.gloss.get(id),{
+      destination:scope.destination,
+      readSpans:(lang,sentences) => annotations
+        ? spansForSentences(lang,sentences,(language,values) => readSpanRows(connection,language,values))
+        : Promise.resolve(new Map()),
+    });
+    return word && usesTextPractice(id,regionalDirection) ? {...word,textPromptOnly:true} : word;
+  }));
+  return details.filter((word): word is Word => word !== undefined);
+}
+
+export async function readAtlasBaselineDetail(tx: TransactionSql, scope: BrowseScope, id: string) {
+  const [word] = await readAtlasBaselineDetails(tx,scope,[id],true);
+  return word;
 }
 
 // Escape ILIKE wildcards in user input so a literal "100%" doesn't match

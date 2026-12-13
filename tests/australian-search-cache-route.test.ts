@@ -19,7 +19,7 @@ const javascript = ts.transpileModule(declaration.getText(source).replace(/^expo
 
 function handler(active: boolean) {
   const deps = {
-    NextResponse,
+    NextResponse, explicitAtlasSearchRoute: async () => undefined,
     regionalCatalogueActive: active,
     parseIntParam: () => 50,
     hasExplicitLanguageScope: () => true,

@@ -68,7 +68,7 @@ test("detail caches normal successes but disables both caches while regional con
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
   }).outputText;
   const handler = (regionalCatalogueActive: boolean, exists = true) => {
-    const deps = { NextResponse, regionalCatalogueActive, publicJson, readLang, readLearningDirection,
+    const deps = { NextResponse, explicitAtlasWordsRoute: async () => undefined, regionalCatalogueActive, publicJson, readLang, readLearningDirection,
       legacyRentalWordVisible, dbEnabled: () => true, getLearningWord: async () => exists ? { id: "mug", word: "mug" } : undefined };
     return new Function(...Object.keys(deps), `${js}\nreturn GET;`)(...Object.values(deps)) as
       (req: Request, props: { params: Promise<{ id: string }> }) => Promise<Response>;

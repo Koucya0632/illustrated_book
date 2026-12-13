@@ -1,4 +1,5 @@
 import { regionalCatalogueActive } from "@/lib/australian-word-variants";
+import { explicitAtlasWordsRoute } from "@/lib/explicit-atlas-words-route";
 // Public listing of every published word, localized via `?lang=`. Returns
 // the lite CardWord shape (id / word / chinese / imageUrl / category /
 // pronunciation) — heavy fields like definitions / examples / relations
@@ -10,6 +11,7 @@ import { regionalCatalogueActive } from "@/lib/australian-word-variants";
 
 import { getAllCardWords } from "@/lib/data";
 import { legacyRentalWordVisible } from "@/lib/australian-categories";
+import { legacyCardWord } from "@/lib/australian-legacy-practice";
 import { NextResponse } from "next/server";
 import { dbEnabled } from "@/lib/db";
 import type { LearningDirection, UiLang } from "@/lib/settings";
@@ -26,11 +28,15 @@ export const runtime = "nodejs";
 export const revalidate = 300;
 
 export async function GET(req: Request) {
+  const blocked = await explicitAtlasWordsRoute(req);
+  if (blocked) return blocked;
   const lang = readLang(req) as UiLang;
   const learning = readLearningDirection(req) as LearningDirection;
   try {
     if (learning === "zh-ja" && !dbEnabled()) throw new Error("Japanese catalogue requires the database");
-    const words = (await getAllCardWords(lang, learning)).filter((word) => legacyRentalWordVisible(word.id, req.url));
+    const words = (await getAllCardWords(lang, learning))
+      .filter((word) => legacyRentalWordVisible(word.id, req.url))
+      .map((word) => legacyCardWord(word, req.url, learning, lang));
     return publicJson({ words, total: words.length }, req, true, regionalCatalogueActive);
   } catch (error) {
     console.warn("[api/words] catalogue unavailable", error);

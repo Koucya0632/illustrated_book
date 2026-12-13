@@ -9,6 +9,8 @@ import { localizeWord, localizeSpans, type LocalizedTextMap } from "../lib/word-
 import { spansCoverSentence, unlinkSelfReference } from "../lib/example-spans";
 import { canStudyCard } from "../lib/study-membership";
 import { applyAustralianImage, applyAustralianVariant, australianVariant, visibleInDirection } from "../lib/australian-word-variants";
+import { australianImage } from "../lib/australian-word-variants";
+import { applyAustralianDefinition } from "../lib/australian-definition-corrections";
 
 // Extract the actual private DB-row adapter and detail function rather than
 // duplicating their implementation or importing Next's cache/DB runtime.
@@ -37,15 +39,15 @@ const raw = rowToWord({
 const getLearningWord = new Function(
   "getAllRawEntries", "jaGlossTermMap", "localizeWord", "targetLanguageFor", "targetTermMap",
   "spansForSentences", "spansCoverSentence", "localizeSpans", "unlinkSelfReference",
-  "applyAustralianImage", "applyAustralianVariant", "australianVariant", "visibleInDirection",
-  actualFunctions(["getLearningWord"]) + "\nreturn getLearningWord;",
+  "applyAustralianImage", "applyAustralianVariant", "australianVariant", "visibleInDirection", "applyAustralianDefinition", "australianImage",
+  actualFunctions(["getLearningWord","projectLearningDetail","wordForDisplay","regionalProjectionDirection"]) + "\nreturn getLearningWord;",
 )(
   async () => [raw],
   async () => new Map(after.terms.filter((t) => t.language === "ja").map((t) => [t.word_id, t])),
   localizeWord, targetLanguageFor,
   async (direction: LearningDirection) => new Map(after.terms.filter((t) => t.language === targetLanguageFor(direction)).map((t) => [t.word_id, t])),
   async () => new Map(), spansCoverSentence, localizeSpans, unlinkSelfReference,
-  applyAustralianImage, applyAustralianVariant, australianVariant, visibleInDirection,
+  applyAustralianImage, applyAustralianVariant, australianVariant, visibleInDirection, applyAustralianDefinition, australianImage,
 ) as (id: string, lang: UiLang, direction: LearningDirection) => Promise<Word>;
 
 for (const lang of ["zh-Hant", "en", "ja"] as const) {

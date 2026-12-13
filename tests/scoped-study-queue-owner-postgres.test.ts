@@ -10,7 +10,7 @@ import { createScopedStudyAnswerRecoveryRoute } from "../lib/scoped-study-answer
 import { signScopedAnswerGrant, verifyScopedAnswerGrant } from "../lib/scoped-answer-token";
 import { createScopedStudyStatsRoute } from "../lib/scoped-study-stats-route";
 import { createScopedStudyQueueRoute } from "../lib/scoped-study-queue-route";
-import { readScopedChoiceCatalogInTransaction } from "../lib/scoped-study-choice-catalog";
+import { buildScopedChoicePoolInTransaction, readScopedChoiceCatalogInTransaction } from "../lib/scoped-study-choice-catalog";
 import { explicitPolicyDigest } from "../lib/explicit-atlas-policy";
 import { readScopedQueueReleaseInTransaction } from "../lib/scoped-queue-release";
 
@@ -538,6 +538,19 @@ test("real scoped queue handler reads reviewed release and subject data for four
       assert.equal((await answerHandler(answerReq(freshGrant,railAnswer))).status,503,"revoked release cannot authorize an answer");
       assert.equal((await recoveryHandler(answerReq(freshGrant,railAnswer))).status,409,"revoked release cannot be reauthorized");
     }
+    await db`INSERT INTO words (id,category,status) VALUES ('drivers-license','transportation','published')`;
+    await db`INSERT INTO word_terms (word_id,language,term) VALUES ('drivers-license','en',${"driver's license"})`;
+    const licenceEntry={wordId:"drivers-license",category:"transportation",reviewedHeadword:"driver licence"};
+    await db.begin(async tx=>{
+      const access={tier:"pro",policy:"v2"} as const;
+      const scoped=await buildScopedChoicePoolInTransaction(tx,{destination:"australia",learning:"zh-en"},[licenceEntry],access);
+      assert.equal(scoped.pool[0].back,"driver licence");
+      assert.ok(scoped.pool[0].exclusions?.includes("driver's license"));
+      await assert.rejects(buildScopedChoicePoolInTransaction(tx,{destination:"japan",learning:"zh-en"},[licenceEntry],access),/scoped choices unavailable/);
+      const shared={...licenceEntry,reviewedHeadword:"driver's license"};
+      const japaneseScope=await buildScopedChoicePoolInTransaction(tx,{destination:"japan",learning:"zh-en"},[shared],access);
+      assert.equal(japaneseScope.pool[0].back,"driver's license");
+    });
     const disabled=createScopedStudyQueueRoute({enabled:()=>false,authenticatedSession:async()=>({subject,sessionId}),sql:()=>db,answerSigningKey:()=>secret,sessionActive});
     assert.equal((await disabled(new Request("https://example.test/api/study/queue?regionalProjection=1&destination=japan&learning=zh-en&textPractice=1")))?.status,503);
     assert.equal(await disabled(new Request("https://example.test/api/study/queue?mode=new")),undefined);

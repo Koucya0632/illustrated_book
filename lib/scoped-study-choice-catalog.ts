@@ -49,7 +49,11 @@ export async function buildScopedChoicePoolInTransaction(
     const entry = reviewed.get(row.id);
     const variant = scope.destination==="australia" && scope.learning==="zh-en"
       ? australianVariant(row.id,scope.learning) : undefined;
-    const headword = variant?.headword ?? row.term;
+    const sharedHeadword = variant?.headword ?? row.term;
+    const usesAustralianLicence = scope.destination === "australia" && language === "en" &&
+      row.id === "drivers-license" && sharedHeadword === "driver's license" &&
+      entry?.reviewedHeadword === "driver licence";
+    const headword = usesAustralianLicence ? "driver licence" : sharedHeadword;
     if (!entry || seen.has(row.id) || row.category !== entry.category || headword !== entry.reviewedHeadword ||
         !canStudyCard(access,{source:"public",category:row.category,wordId:row.id})) throw new Error("scoped choices unavailable");
     seen.add(row.id);

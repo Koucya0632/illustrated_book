@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import variants from "@/data/australian-word-variants.json";
 import images from "@/data/australian-image-variants.json";
+import categoryImages from "@/data/australian-category-images.json";
+import mainlineExcluded from "@/data/australian-mainline-excluded-ids.json";
 import australianOnlyIds from "@/data/australian-only-word-ids.json";
 import { toZhHans } from "./opencc";
 import { hintDefinition } from "./study-hint";
@@ -93,9 +95,9 @@ const publishedVariants: AustralianWordVariants = variants as AustralianWordVari
 validateAustralianVariants(publishedVariants);
 validateAustralianImages(images);
 /** Region-dependent projections must bypass shared caches when activated. */
-export const regionalCatalogueActive = Object.keys(publishedVariants).length > 0 || Object.keys(images).length > 0;
+export const regionalCatalogueActive = Object.keys(publishedVariants).length > 0 || Object.keys(images).length > 0 || Object.keys(categoryImages).length > 0;
 export const australianVariantsCacheKey = createHash("sha256")
-  .update(JSON.stringify([publishedVariants, australianOnlyIds, images]))
+  .update(JSON.stringify([publishedVariants, australianOnlyIds, images, categoryImages, mainlineExcluded]))
   .digest("hex");
 
 export function australianVariant(

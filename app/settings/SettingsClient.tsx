@@ -9,6 +9,7 @@ import { studyCategoriesForDirection, updateStudyCategoriesForDirection } from "
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import AtlasScopeSettings from "./AtlasScopeSettings";
 import ProfileAvatar from "@/components/tuji/ProfileAvatar";
 import { useSettings } from "@/components/SettingsProvider";
 import { useCategories } from "@/components/CategoriesProvider";
@@ -50,6 +51,7 @@ export default function SettingsClient({
   const settings = useSettings();
   const categories = useCategories();
   const [sec, setSec] = useState<SecId>("learn");
+  const [scopeAvailable, setScopeAvailable] = useState(false);
   const [draft, setDraft] = useState<UserSettings>(settings);
   const [saving, setSaving] = useState(false);
   useEffect(() => setDraft(settings), [settings]);
@@ -360,7 +362,8 @@ export default function SettingsClient({
           )}
           {sec === "learn" && (
             <SetCard title={t("tab.learn")}>
-              <SetRow
+              <AtlasScopeSettings uiLang={settings.uiLang} onAvailable={setScopeAvailable} />
+              {!scopeAvailable && <SetRow
                 label={t("set.atlas")}
                 desc={t("set.atlasDesc")}
                 options={[
@@ -371,7 +374,7 @@ export default function SettingsClient({
                 onSelect={(v) =>
                   set("learningDirection", v as UserSettings["learningDirection"])
                 }
-              />
+              />}
               <NumberRow
                 label={t("set.dailyGoal")}
                 desc={t("set.dailyGoalDesc", { min: DAILY_GOAL_MIN, max: DAILY_GOAL_MAX })}
@@ -381,7 +384,7 @@ export default function SettingsClient({
                 max={DAILY_GOAL_MAX}
                 onChange={(n) => set("dailyGoal", n)}
               />
-              {draft.learningDirection === "zh-en" && (
+              {!scopeAvailable && draft.learningDirection === "zh-en" && (
                 <SetRow
                   label={t("set.accent")}
                   options={[
@@ -393,7 +396,7 @@ export default function SettingsClient({
                   onSelect={(v) => set("accent", v as UserSettings["accent"])}
                 />
               )}
-              {draft.learningDirection === settings.learningDirection ? <ThemeChipGrid
+              {!scopeAvailable && (draft.learningDirection === settings.learningDirection ? <ThemeChipGrid
                 label={t("set.studyTheme")}
                 desc={t("set.studyThemeDesc")}
                 countLabel={t("set.studyThemeCount", {
@@ -414,7 +417,7 @@ export default function SettingsClient({
                 }
                 onSelectAll={() => set("studyCategories", updateStudyCategoriesForDirection(draft.studyCategories, categories.map((c) => c.id), draft.learningDirection))}
                 onClearAll={() => set("studyCategories", updateStudyCategoriesForDirection(draft.studyCategories, [], draft.learningDirection))}
-              /> : <p className="text-sm text-muted-foreground">{t("set.studyThemeSaveDirection")}</p>}
+              /> : <p className="text-sm text-muted-foreground">{t("set.studyThemeSaveDirection")}</p>)}
               <SetRow
                 label={t("set.showZh")}
                 desc={t("set.showZhDesc")}

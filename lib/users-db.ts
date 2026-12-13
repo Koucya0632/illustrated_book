@@ -13,6 +13,8 @@ import { australianRentalGate } from "./catalogue/australian-rental-gate";
 import { hiddenAustralianIds } from "./australian-word-variants";
 import { DEFAULT_SETTINGS, normalizeSettings, type UserSettings } from "./settings";
 import type { StreakMilestoneFacts } from "./streak-milestone";
+import { recordScopedOwnerResetIfAvailable } from "./scoped-srs-owner";
+import type { TransactionSql } from "postgres";
 
 export interface ProfileRow {
   id: string;          // UUID
@@ -408,14 +410,17 @@ export async function insertStudyLog(input: StudyLogInput): Promise<void> {
 // Wipe a user's learning progress: learned words, mastery, SRS card state,
 // and the study-log history (which drives streak + heatmap). Favorites and
 // settings are intentionally preserved. One transaction so it's all-or-nothing.
+export async function clearLearningProgressInTransaction(tx:TransactionSql,userId:string):Promise<void> {
+  await recordScopedOwnerResetIfAvailable(tx,userId);
+  await tx`DELETE FROM user_learned WHERE user_id = ${userId}::uuid`;
+  await tx`DELETE FROM user_words   WHERE user_id = ${userId}::uuid`;
+  await tx`DELETE FROM user_cards   WHERE user_id = ${userId}::uuid`;
+  await tx`DELETE FROM study_logs   WHERE user_id = ${userId}::uuid`;
+}
+
 export async function clearLearningProgress(userId: string): Promise<void> {
   const sql = requireSql();
-  await sql.begin(async (tx) => {
-    await tx`DELETE FROM user_learned WHERE user_id = ${userId}::uuid`;
-    await tx`DELETE FROM user_words   WHERE user_id = ${userId}::uuid`;
-    await tx`DELETE FROM user_cards   WHERE user_id = ${userId}::uuid`;
-    await tx`DELETE FROM study_logs   WHERE user_id = ${userId}::uuid`;
-  });
+  await sql.begin(async tx=>clearLearningProgressInTransaction(tx,userId));
   // Bust the streak/heatmap + due/seen caches so the cleared state is
   // visible immediately. Wrapped in try/catch because revalidateTag
   // throws in non-request contexts (e.g. scripts).

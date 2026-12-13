@@ -134,11 +134,12 @@ export function assembleStudyChoices(
   candidates: StudyChoiceCandidate[],
   seed: number,
   previous: string[] = [],
+  allowReserve = true,
 ): string[] {
   // Reserves are checked AFTER the target and incoming candidates, every time.
   const pool = prepareChoiceCandidates(target, [
     ...candidates,
-    ...choiceReserve.map(w => ({ ...w, tier: 4, weight: 1 })),
+    ...(allowReserve ? choiceReserve.map(w => ({ ...w, tier: 4, weight: 1 })) : []),
   ]);
   const random = choiceRandom(seed);
   const picked: StudyChoiceCandidate[] = [];
@@ -174,14 +175,46 @@ export class StudyChoiceSession {
   private readonly previous = new Map<string, string[]>();
   constructor(private readonly seed = freshChoiceSeed()) {}
 
-  choices(target: ChoiceWord, candidates: StudyChoiceCandidate[], variant = 0): string[] {
+  choices(target: ChoiceWord, candidates: StudyChoiceCandidate[], variant = 0, allowReserve = true): string[] {
     const wordKey = `${target.language}:${target.wordId}`;
-    const key = `${wordKey}:${variant}`;
+    const key = allowReserve ? `${wordKey}:${variant}` : `${wordKey}:${variant}:reviewed`;
     const cached = this.snapshots.get(key);
     if (cached) return cached;
-    const choices = assembleStudyChoices(target, candidates, (this.seed + choiceHash(key)) >>> 0, this.previous.get(wordKey));
+    // Preserve legacy's seed/key so adding this guard doesn't alter old flows.
+    const choices = assembleStudyChoices(target, candidates, (this.seed + choiceHash(key)) >>> 0, this.previous.get(wordKey), allowReserve);
     this.snapshots.set(key, choices);
     this.previous.set(wordKey, choices);
     return choices;
   }
+}
+
+/** Preflight for server-reviewed pools. Missing/malformed candidate data must
+ * not be supplemented with local vocabulary or the bundled reserve. */
+export function hasReviewedChoicePool(target: ChoiceWord, candidates: unknown): candidates is StudyChoiceCandidate[] {
+  if (!Array.isArray(candidates) || candidates.some(c => !c || typeof c !== "object" ||
+      typeof c.wordId !== "string" || typeof c.label !== "string" || typeof c.gloss !== "string" ||
+      (c.language !== "en" && c.language !== "ja") || typeof c.tier !== "number" || typeof c.weight !== "number" ||
+      (c.exclusions !== undefined && (!Array.isArray(c.exclusions) || c.exclusions.some((x:unknown)=>typeof x!=="string"))))) return false;
+  return prepareChoiceCandidates(target,candidates).length >= 3;
+}
+
+/** Called before queue state is published. Legacy queues without a scope
+ * revision retain their previous behavior. */
+export function validReviewedQueueResponse(value: unknown, expectedScoped = false): boolean {
+  if (!value || typeof value !== "object") return false;
+  const data=value as {queue?:unknown;scopeRevision?:unknown};
+  if(!Array.isArray(data.queue))return false;
+  const scoped=Object.hasOwn(data,"scopeRevision");
+  if(expectedScoped && !scoped)return false;
+  if(scoped && (typeof data.scopeRevision!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.scopeRevision)))return false;
+  return data.queue.every(item=>{
+    if(!item || typeof item!=="object")return !scoped;
+    if(scoped && item.reviewedChoicesOnly!==true)return false;
+    if(item.reviewedChoicesOnly!==true)return true;
+    const w=item.word;
+    if(!w || typeof w.id!=="string" || typeof w.word!=="string" || typeof w.chinese!=="string" ||
+       (w.target_language!=="en" && w.target_language!=="ja") ||
+       (item.choiceExclusions!==undefined && (!Array.isArray(item.choiceExclusions) || item.choiceExclusions.some((x:unknown)=>typeof x!=="string"))))return false;
+    return hasReviewedChoicePool({wordId:w.id,label:w.word,language:w.target_language,gloss:w.chinese,category:w.category,exclusions:item.choiceExclusions},item.choiceCandidates);
+  });
 }

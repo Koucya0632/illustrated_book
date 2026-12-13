@@ -11,7 +11,7 @@ const declaration=file.statements.find((s)=>ts.isFunctionDeclaration(s)&&s.name?
 const javascript=ts.transpileModule(declaration.getText(file).replace(/^export\s+/,""),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
 function route(tier:"free"|"pro") {
  const calls:string[]=[]; const row=(due:number)=>({total:10,seen:2,due,new:8,todayNew:1,byStatus:[]});
- const deps={NextResponse,resolveDirectionThemeScope,applyMembershipStudyScope,
+ const deps={NextResponse, scopedStudyStats: async () => undefined,resolveDirectionThemeScope,applyMembershipStudyScope,
   getCurrentUserIdFast:async()=>"user",getSettings:async()=>({learningDirection:"zh-ja"}),
   readLearningDirection:()=>"zh-ja",getMembershipAccess:async()=>({policy:"v2",tier}),readTimezone:()=>"UTC",
   studyDeckFor:()=>"image-ja",targetLanguageFor:()=>"ja",getLockedAtlasItemIds:async()=>[],

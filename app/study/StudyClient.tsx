@@ -2,20 +2,22 @@
 
 import Link from "next/link";
 import { studyCategoriesForDirection } from "@/lib/australian-categories";
-import { StudyChoiceSession, prepareChoiceCandidates, localChoiceCandidate, choiceReserve, choiceKey, type ChoiceWord, type StudyChoiceCandidate } from "@/lib/study-choices";
+import { StudyChoiceSession, prepareChoiceCandidates, localChoiceCandidate, choiceReserve, choiceKey, hasReviewedChoicePool, validReviewedQueueResponse, type ChoiceWord, type StudyChoiceCandidate } from "@/lib/study-choices";
 import { useCallback, useEffect, useRef, useState } from "react";
 import PronunciationButton from "@/components/PronunciationButton";
 import Mascot from "@/components/tuji/Mascot";
 import WordPeekModal from "@/components/WordPeekModal";
 import StudyReportModal, { type StudyReportContext } from "@/components/StudyReportModal";
 import { WordTile, shade, TUJI } from "@/components/tuji/ui";
-import { useSettings } from "@/components/SettingsProvider";
+import { useAtlasSelection, useSettings } from "@/components/SettingsProvider";
 import { useCategories } from "@/components/CategoriesProvider";
 import { useWords } from "@/components/WordsProvider";
 import { useT } from "@/components/I18n";
 import { getSessionId } from "@/lib/analytics";
 import { BACKLOG_THRESHOLDS, computeNewLimit } from "@/lib/scheduling";
 import type { Rating } from "@/lib/srs";
+import { atlasRequestPath, atlasResponseMatches, type AtlasBrowserSelection } from "@/lib/atlas-request";
+import { resumeWebScopedAnswers, submitWebScopedAnswer } from "@/lib/web-scoped-answer";
 
 interface ApiCard {
   id: number;
@@ -39,6 +41,7 @@ interface ApiWord {
   word: string;
   chinese: string;
   image_url: string;
+  text_prompt_only?: boolean;
   pronunciation: string;
   category: string;
   target_language?: "en" | "ja";
@@ -50,6 +53,8 @@ interface DueCard {
   choices?: string[];
   choiceCandidates?: StudyChoiceCandidate[];
   choiceExclusions?: string[];
+  reviewedChoicesOnly?: boolean;
+  scopedAnswerGrant?: string;
   // Step 3 (拼字) options: correct word + 3 algorithmic misspellings,
   // shuffled. Attached server-side by lib/misspellings + attachChoices.
   spellingChoices?: string[];
@@ -151,6 +156,13 @@ function pickSpellingForCard(card: DueCard): string {
 }
 
 export default function StudyClient() {
+  const scope = useAtlasSelection();
+  const { uiLang } = useSettings();
+  const key = scope ? `${scope.subject}/${scope.revision}/${uiLang}` : "legacy";
+  return <StudySession key={key} scope={scope} />;
+}
+
+function StudySession({scope}: {scope: AtlasBrowserSelection | null}) {
   const [queue, setQueue] = useState<DueCard[] | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [idx, setIdx] = useState(0);
@@ -208,6 +220,8 @@ export default function StudyClient() {
   // response can't overwrite a fresh one and the user isn't billed for a
   // dropped request after they navigate away.
   const queueAbortRef = useRef<AbortController | null>(null);
+  const statsAbortRef = useRef<AbortController | null>(null);
+  const answerAbortRef = useRef<AbortController | null>(null);
 
   const {
     dailyGoal,
@@ -260,40 +274,50 @@ export default function StudyClient() {
   const needsConfirm = backlogWarn || reachedDaily;
 
   const decksParam = studyDecks.join(",");
-  const categoriesParam = studyCategories.join(",");
+  const availableOfficialCategories = new Set(categories.map(category => category.id));
+  const categoriesParam = (scope ? studyCategories.filter(id =>
+    id !== "custom" && id !== "community" && availableOfficialCategories.has(id)) : studyCategories).join(",");
 
   // Refresh stats only — used by landing to render N/M tiles + the warning
   // banner. Tiny endpoint (one round-trip, no card rows / JOINs). Silent
   // single retry on transient failure: stats failures are user-visible (the
   // tiles render 0) so a cold-start blip would lie about backlog.
   const refreshStats = useCallback(async () => {
+    statsAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    statsAbortRef.current = ctrl;
+    const url = atlasRequestPath(`/api/study/stats?category=${encodeURIComponent(categoriesParam)}`,scope,uiLang);
     const attempt = async () => {
-      const url = `/api/study/stats?category=${encodeURIComponent(categoriesParam)}`;
-      const res = await fetch(url);
+      const res = await fetch(url,{signal:ctrl.signal,...(scope ? {cache:"no-store"} : {})});
       if (res.ok || (res.status >= 400 && res.status < 500)) return res;
       throw new Error(`HTTP ${res.status}`);
     };
     setStatsError(false);
     try {
+      if (scope) await resumeWebScopedAnswers(scope,ctrl.signal).catch(() => {});
       let res: Response;
       try {
         res = await attempt();
       } catch {
+        if (ctrl.signal.aborted) return;
         await new Promise((r) => setTimeout(r, 500));
         res = await attempt();
       }
+      if (ctrl.signal.aborted) return;
       if (!res.ok) {
         setStatsError(true);
         return;
       }
       const data = await res.json();
+      if (ctrl.signal.aborted) return;
+      if (!atlasResponseMatches(data,scope) || !data.stats) throw Error("Invalid study stats");
       setStats(data.stats);
     } catch {
       // Both attempts failed — surface via statsError so landing can
       // show the retry UI instead of getting stuck on the loader.
-      setStatsError(true);
+      if (!ctrl.signal.aborted) setStatsError(true);
     }
-  }, [categoriesParam]);
+  }, [categoriesParam,scope,uiLang]);
 
   // Fetch one session's worth of cards into the queue, for the chosen
   // mode. `overrideNew` forces the legacy `base` even when backlog>=100,
@@ -317,17 +341,17 @@ export default function StudyClient() {
       queueAbortRef.current = ctrl;
       setLoadingMode(m);
       setLoadError(null);
-      const url =
-        `/api/study/queue?mode=${m}&limit=${limitParam}` +
+      const url = atlasRequestPath(
+        `/api/study/queue?textPractice=1&mode=${m}&limit=${limitParam}` +
         `&category=${encodeURIComponent(categoriesParam)}` +
-        `&decks=${encodeURIComponent(decksParam)}`;
+        `&decks=${encodeURIComponent(decksParam)}`,scope,uiLang);
       // One silent retry on transient failure (network blip / 5xx). Most
       // queue failures we've seen are cold-start or pooler hiccups that
       // succeed on the next try; only show the error banner if both fail.
       // Auth errors (401) and client errors (4xx) skip the retry — they
       // won't fix themselves.
       const attempt = async (): Promise<Response> => {
-        const res = await fetch(url, { signal: ctrl.signal });
+        const res = await fetch(url, { signal: ctrl.signal, ...(scope ? {cache:"no-store"} : {}) });
         if (res.ok || (res.status >= 400 && res.status < 500)) return res;
         throw new Error(`HTTP ${res.status}`);
       };
@@ -343,10 +367,16 @@ export default function StudyClient() {
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (ctrl.signal.aborted) return;
+        if (!validReviewedQueueResponse(data,!!scope) || !atlasResponseMatches(data,scope) ||
+            (scope && !(data.queue as DueCard[]).every(item =>
+              Number.isSafeInteger(item.card?.id) && typeof item.scopedAnswerGrant === "string" && item.scopedAnswerGrant.length > 0))) {
+          throw Error("Invalid practice queue");
+        }
         choiceSessionRef.current = new StudyChoiceSession();
         choiceVariantsRef.current = {};
         setQueue(data.queue);
-        setStats(data.stats);
+        if (data.stats) setStats(data.stats);
         setMode(m);
         setIdx(0);
         setPhase("answer");
@@ -372,20 +402,24 @@ export default function StudyClient() {
         }
       }
     },
-    [dailyGoal, categoriesParam, decksParam, newLimit, base, backlog, t],
+    [dailyGoal, categoriesParam, decksParam, newLimit, base, backlog, t, scope, uiLang],
   );
 
   // Abort any in-flight queue fetch on unmount so a late response can't
   // setState on a dead component (and Vercel doesn't bill for the dropped
   // request on the server side either).
-  useEffect(() => () => queueAbortRef.current?.abort(), []);
+  useEffect(() => () => {
+    queueAbortRef.current?.abort();
+    statsAbortRef.current?.abort();
+    answerAbortRef.current?.abort();
+  }, []);
 
   // Refresh stats whenever we land back on the landing screen (mount,
   // after "done", or after the user manually navigates back).
   useEffect(() => {
-    if (studyCategories.length === 0) return;
+    if (!scope && studyCategories.length === 0) return;
     if (phase === "landing") refreshStats();
-  }, [phase, studyCategories.length, refreshStats]);
+  }, [phase, studyCategories.length, refreshStats, scope]);
 
   // Theme switch invalidates the old stats (different deck mix, different
   // due/new counts). Drop them so landing falls back to the loader
@@ -393,10 +427,10 @@ export default function StudyClient() {
   // effect on the joined param so swapping the *set* of categories (not
   // just order) triggers it.
   useEffect(() => {
-    if (studyCategories.length === 0) return;
+    if (!scope && studyCategories.length === 0) return;
     setStats(null);
     setStatsError(false);
-  }, [categoriesParam, studyCategories.length]);
+  }, [categoriesParam, studyCategories.length, scope]);
 
   // Initial pending queue for a fresh Step 2 or Step 3.
   function freshStepQueue(): number[] {
@@ -542,21 +576,32 @@ export default function StudyClient() {
     setSubmitting(true);
     const ratedAt = performance.now();
     const responseMs = Math.round(ratedAt - startedAtRef.current);
+    const ctrl = new AbortController();
+    answerAbortRef.current = ctrl;
+    let savedRating = rating;
     try {
-      const res = await fetch("/api/study/answer", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cardId: current.card.id, rating, responseMs, sessionId: getSessionId() }),
-      });
-      if (!res.ok) throw new Error(`answer ${res.status}`);
+      if (scope) {
+        if (!current.scopedAnswerGrant) throw Error("Missing practice answer grant");
+        savedRating = await submitWebScopedAnswer(scope,current.card.id,current.scopedAnswerGrant,rating,
+          mode === "new" ? "new_recognize" : "mcq",ctrl.signal);
+      } else {
+        const res = await fetch("/api/study/answer", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ cardId: current.card.id, rating, responseMs, sessionId: getSessionId() }),
+        });
+        if (!res.ok) throw new Error(`answer ${res.status}`);
+      }
+      if (ctrl.signal.aborted) return;
     } catch (err) {
+      if (ctrl.signal.aborted) return;
       console.warn("[study] answer failed", err);
       answeringRef.current = false;
       setSubmitting(false);
       setLastFeedback(t("study.submitFailed"));
       return;
     }
-    setSummary((s) => ({ ...s, [rating]: s[rating] + 1, completed: s.completed + 1 }));
+    setSummary((s) => ({ ...s, [savedRating]: s[savedRating] + 1, completed: s.completed + 1 }));
     // Bound the transition to ~0.45s: the feedback beat overlaps the request
     // (which already returned here), so total ≈ max(request, 450ms) instead of
     // request + a fixed 1000ms. Still gated on success (failure stays on card).
@@ -580,7 +625,7 @@ export default function StudyClient() {
   }
 
   // ── No theme chosen — prompt to pick one (matches the home gate) ──
-  if (studyCategories.length === 0) {
+  if (!scope && studyCategories.length === 0) {
     return (
       <div className="mx-auto max-w-xl px-5 py-16 text-center">
         <Mascot pose="think" size={120} className="mx-auto" />
@@ -639,7 +684,7 @@ export default function StudyClient() {
     // Show 0 when the daily quota is already met so the tile doesn't claim
     // the user has more new cards than they'd actually start with. Override
     // would unlock another base-worth via the modal.
-    const noApplicableTheme = studyCategories.length > 0 && studyCategoriesForDirection(studyCategories, learningDirection).length === 0;
+    const noApplicableTheme = !scope && studyCategories.length > 0 && studyCategoriesForDirection(studyCategories, learningDirection).length === 0;
     const noNewCards = stats !== null && stats.new <= 0;
     const availableNew = stats === null ? newLimit : Math.min(newLimit, stats.new);
     const newCount = reachedDaily || noApplicableTheme ? 0 : Math.max(0, availableNew);
@@ -977,9 +1022,10 @@ export default function StudyClient() {
     return known ? [known] : [];
   });
   const serverCandidates = current.choiceCandidates ?? [];
-  const choiceCandidates = prepareChoiceCandidates(choiceTarget, serverCandidates).length >= 3
+  const choiceCandidates = current.reviewedChoicesOnly === true ? serverCandidates : prepareChoiceCandidates(choiceTarget, serverCandidates).length >= 3
     ? serverCandidates : [...serverCandidates, ...localCandidates, ...legacyChoices];
-  const mcqChoices = choiceSessionRef.current.choices(choiceTarget, choiceCandidates, choiceVariantsRef.current[current.word.id] ?? 0);
+  const mcqChoices = current.reviewedChoicesOnly === true && !hasReviewedChoicePool(choiceTarget, choiceCandidates) ? [] :
+    choiceSessionRef.current.choices(choiceTarget, choiceCandidates, choiceVariantsRef.current[current.word.id] ?? 0, current.reviewedChoicesOnly !== true);
 
   function openReport() {
     if (!mode || !current) return;
@@ -1087,7 +1133,13 @@ export default function StudyClient() {
           </div>
 
           <div className="relative rounded-[28px] bg-white p-5 shadow-cardHover">
-            <WordTile imageUrl={current.word.image_url} word={current.word.word} height={280} rounded={20} fit="contain" />
+            {current.word.text_prompt_only ? (
+              <div className="flex min-h-[280px] items-center justify-center rounded-[20px] bg-tuji-bg p-6 text-center text-xl font-bold text-tuji-ink">
+                {current.word.chinese}
+              </div>
+            ) : (
+              <WordTile imageUrl={current.word.image_url} word={current.word.word} height={280} rounded={20} fit="contain" />
+            )}
             {revealed && wasCorrect && (
               <span
                 className="absolute right-9 top-9 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-extrabold text-white"
@@ -1113,7 +1165,7 @@ export default function StudyClient() {
               </div>
             </div>
             {/* prompt text for non-image card types (cloze / definition) */}
-            {current.card.front && current.card.front !== current.word.word && (
+            {!current.word.text_prompt_only && current.card.front && current.card.front !== current.word.word && (
               <p className="mt-3 whitespace-pre-line rounded-2xl bg-tuji-bg px-4 py-3 text-[15px] font-semibold leading-relaxed text-tuji-ink2">
                 {current.card.front}
               </p>

@@ -7,16 +7,17 @@ import type { Category } from "@/types";
 import { publicFallbackCategories as staticCategories } from "./categories";
 import { localizeCategory } from "./word-localize";
 import { applyAustralianCategoryCopy } from "./australian-category-copy";
+import { applyAustralianCategoryImage } from "./australian-category-images";
 import type { LearningDirection, UiLang } from "./settings";
 import variants from "@/data/australian-word-variants.json";
 import { regionalCatalogueActive, type AustralianWordVariants } from "./australian-word-variants";
 import { filterAustralianCategories } from "./australian-categories";
 import { getSql } from "./db";
-import { readCatalogueTopics } from "./catalogue/topics";
+import { localizeCatalogueTopic, readCatalogueTopics } from "./catalogue/topics";
 
 export async function getCategoriesFromDb(lang: UiLang = "zh-Hant", direction?: LearningDirection): Promise<Category[]> {
   const scoped = (categories: Category[]) => filterAustralianCategories(categories, direction, variants as AustralianWordVariants)
-    .map((category) => applyAustralianCategoryCopy(category, lang, direction));
+    .map((category) => applyAustralianCategoryImage(applyAustralianCategoryCopy(category, lang, direction), direction));
   const sql = getSql();
   if (!sql) {
     if (regionalCatalogueActive && direction === "zh-en") throw new Error("regional categories require database");
@@ -28,19 +29,7 @@ export async function getCategoriesFromDb(lang: UiLang = "zh-Hant", direction?: 
       if (regionalCatalogueActive && direction === "zh-en") throw new Error("regional categories unavailable");
       return scoped(staticCategories.map((c) => localizeCategory(c, lang)));
     }
-    return scoped(rows.map((r) => {
-      const base: Category = {
-        id: r.id,
-        name: r.name,
-        nameZh: r.name_zh,
-        emoji: r.emoji,
-        description: r.description ?? "",
-        descriptionEn: r.description_en ?? undefined,
-        color: r.color ?? "",
-        imageUrl: r.image_url ?? "",
-      };
-      return localizeCategory(base, lang, r.translations ?? undefined);
-    }));
+    return scoped(rows.map(row => localizeCatalogueTopic(row, lang)));
   } catch (error) {
     if (regionalCatalogueActive && direction === "zh-en") throw error;
     return scoped(staticCategories.map((c) => localizeCategory(c, lang)));

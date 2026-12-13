@@ -5,6 +5,7 @@
 // (lib/topic-presets.ts).
 
 import { getCategoriesFromDb } from "@/lib/categories-db";
+import { explicitAtlasCategoriesRoute } from "@/lib/explicit-atlas-categories-route";
 import { regionalCatalogueActive } from "@/lib/australian-word-variants";
 import { NextResponse } from "next/server";
 import type { UiLang } from "@/lib/settings";
@@ -16,6 +17,8 @@ export const runtime = "nodejs";
 export const revalidate = 300;
 
 export async function GET(req: Request) {
+  const blocked = await explicitAtlasCategoriesRoute(req);
+  if (blocked) return blocked;
   const lang = readLang(req) as UiLang;
   const destination = readDestinationScope(req);
   const direction = destination && learningDirectionFor(destination);

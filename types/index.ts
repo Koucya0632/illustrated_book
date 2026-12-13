@@ -86,14 +86,14 @@ export interface GlossSpan {
   pronunciation?: string;
 }
 
-/** A 詞塊 as stored: every gloss language, none picked yet.
+/** Server-side 詞塊 with language-keyed glosses before UI selection.
  *
- *  Never leaves the server. `localizeSpans` turns a list of these into
- *  `GlossSpan[]` for one UI language, so the wire carries the one language
- *  `?lang=` asked for rather than all three. */
+ *  Legacy `localizeSpans` selects one gloss for the wire and derives zh-Hans
+ *  from the zh-Hant base. Reviewed regional candidates can additionally carry
+ *  an independently authored zh-Hans gloss; their projector selects it when
+ *  present. A `GlossSpanRow` itself is not the localized wire shape. */
 export interface GlossSpanRow extends Omit<GlossSpan, "gloss"> {
-  /** Keyed by UI language: 'zh-Hant' (the source of truth), 'ja', 'en'.
-   *  zh-Hans is never stored — OpenCC derives it at request time. */
+  /** Glosses by language: zh-Hant, ja, en, and optionally reviewed zh-Hans. */
   glosses: Record<string, string>;
 }
 
@@ -103,10 +103,12 @@ export interface Example {
   /** Sentence in the active learning target language. Detail views render
    *  this as the primary line; missing means it is not ready for that mode. */
   target?: string;
-  /** Convenience: zh translation (= translations.zh). Kept for legacy UI;
-   *  new code should read `translations[lang]` directly. */
+  /** The example's display gloss for the requested UI language. Raw data may
+   *  initialize this from translations.zh; localization can make them differ.
+   *  It may be empty when it would duplicate the target sentence. */
   zh: string;
-  /** Multilingual translations keyed by ISO 639-1 language code. */
+  /** Language-keyed source translations (for example zh and ja). The zh value
+   *  is the traditional Chinese source, not necessarily the current UI gloss. */
   translations: Record<string, string>;
   /** 詞塊 covering the sentence actually being served — i.e. `target`, which
    *  for a 日文 learner is the Japanese translation and not `en`. Absent for
@@ -143,6 +145,10 @@ export interface CardWord {
   word: string;
   chinese: string;
   imageUrl: string;
+  /** This detail image is not suitable for image-based practice. */
+  textPromptOnly?: boolean;
+  /** Search and existing study remain available even when excluded here. */
+  mainlineExcluded?: boolean;
   category: CategoryId;
   pronunciation: string;
   reading?: string;
@@ -160,6 +166,8 @@ export interface CardWord {
 
 export interface Word {
   id: string;
+  /** Practice policy for clients that support it; imageUrl remains the detail image. */
+  textPromptOnly?: boolean;
   word: string;
   alsoKnownAs?: string[];
   category: CategoryId;

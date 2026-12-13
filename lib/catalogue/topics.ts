@@ -1,6 +1,9 @@
 import type { CategoryTranslation } from "../word-localize";
 import { TOPIC_GATE_PLAN } from "./releases";
 import { AUSTRALIAN_RENTAL_CATEGORY, AUSTRALIAN_RENTAL_WORDS } from "../australian-categories";
+import { localizeCategory } from "../word-localize";
+import type { UiLang } from "../settings";
+import type { Category } from "../../types";
 
 export interface CatalogueTopicRow {
   id: string;
@@ -16,6 +19,19 @@ export interface CatalogueTopicRow {
    *  nullable per row, so a language can have a translated name and still fall
    *  back to the zh-Hant description. */
   translations: Record<string, CategoryTranslation> | null;
+}
+
+export function localizeCatalogueTopic(row: CatalogueTopicRow, lang: UiLang): Category {
+  return localizeCategory({
+    id: row.id,
+    name: row.name,
+    nameZh: row.name_zh,
+    emoji: row.emoji,
+    description: row.description ?? "",
+    descriptionEn: row.description_en ?? undefined,
+    color: row.color ?? "",
+    imageUrl: row.image_url ?? "",
+  }, lang, row.translations ?? undefined);
 }
 
 /** The live topic list. A topic a guarded release opens stays hidden until

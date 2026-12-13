@@ -213,7 +213,8 @@
     "dental-clinic:audio:verify": "node scripts/verify-dental-clinic-audio.mjs",
     "dental-clinic:prepare-publish": "node --env-file=.env.local scripts/prepare-dental-clinic-publish-plan.mjs",
     "dental-clinic:publish": "tsx --env-file=.env.local scripts/publish-dental-clinic-series.ts",
-    "dental-clinic:content": "node scripts/prepare-dental-clinic-content.mjs"
+    "dental-clinic:content": "node scripts/prepare-dental-clinic-content.mjs",
+    "test:scope-ui": "tsx --test tests/atlas-scope-settings-ui.test.tsx"
   },
   "dependencies": {
     "@ai-sdk/openai": "^2.0.109",
@@ -236,6 +237,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "autoprefixer": "^10.4.19",
+    "jsdom": "26.1.0",
     "postcss": "^8.4.39",
     "server-only": "^0.0.1",
     "tailwindcss": "^3.4.6",

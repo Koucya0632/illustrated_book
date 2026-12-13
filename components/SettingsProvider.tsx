@@ -2,30 +2,53 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { DEFAULT_SETTINGS, normalizeSettings, type UserSettings } from "@/lib/settings";
+import { effectiveAtlasSettings, type AtlasBrowserSelection } from "@/lib/atlas-request";
+import { useRouter } from "next/navigation";
 
 interface SettingsContextValue {
   settings: UserSettings;
   // Optimistically update + persist to the account (no-op persist when logged out).
   update: (patch: Partial<UserSettings>) => void;
   loggedIn: boolean;
+  atlasScope: AtlasBrowserSelection|null;
 }
 
 const SettingsContext = createContext<SettingsContextValue>({
   settings: DEFAULT_SETTINGS,
   update: () => {},
   loggedIn: false,
+  atlasScope:null,
 });
 
 export function SettingsProvider({
   initial,
   loggedIn,
+  atlasScope = null,
   children,
 }: {
   initial: UserSettings;
   loggedIn: boolean;
+  atlasScope?:AtlasBrowserSelection|null;
   children: React.ReactNode;
 }) {
   const [settings, setSettings] = useState<UserSettings>(initial);
+  const router = useRouter();
+  useEffect(() => {
+    if (!loggedIn) return;
+    const local = (event: Event) => {
+      if ((event as CustomEvent).detail?.phase==="finished") router.refresh();
+    };
+    const storage = (event: StorageEvent) => {
+      if (event.key!=="tuji:atlas-scope-changed") return;
+      try { if (JSON.parse(event.newValue ?? "null")?.phase==="finished") router.refresh(); } catch {}
+    };
+    window.addEventListener("tuji:atlas-scope-changed",local);
+    window.addEventListener("storage",storage);
+    return () => {
+      window.removeEventListener("tuji:atlas-scope-changed",local);
+      window.removeEventListener("storage",storage);
+    };
+  },[loggedIn,router]);
 
   // Sync context state when the server pushes a fresh `initial` (after a
   // router.refresh() following a settings save). Without this, useState
@@ -56,10 +79,14 @@ export function SettingsProvider({
   );
 
   return (
-    <SettingsContext.Provider value={{ settings, update, loggedIn }}>
+    <SettingsContext.Provider value={{ settings:effectiveAtlasSettings(settings,atlasScope), update, loggedIn, atlasScope }}>
       {children}
     </SettingsContext.Provider>
   );
+}
+
+export function useAtlasSelection() {
+  return useContext(SettingsContext).atlasScope;
 }
 
 export function useSettings(): UserSettings {
@@ -77,6 +104,7 @@ function settingsEqual(a: UserSettings, b: UserSettings): boolean {
     a.accent === b.accent &&
     a.showZh === b.showZh &&
     a.learningDirection === b.learningDirection &&
+    a.destination === b.destination &&
     a.uiLang === b.uiLang &&
     a.fontSize === b.fontSize &&
     a.studyDecks.length === b.studyDecks.length &&

@@ -32,6 +32,7 @@
 
 import { getSql } from "@/lib/db";
 import { usesCreditBilling } from "@/lib/credits/legacy-server";
+import { isCreditAccount } from "@/lib/credits/legacy-guard";
 import { freeCreditAtlasSlots, userCreditConfig } from "@/lib/credits/policy";
 
 import {
@@ -270,6 +271,27 @@ export async function getMembershipAccess(
   const policy = membershipPolicy();
   if (policy === "v1") return { tier: "free", policy };
   return { tier: (await getAtlasGateContext(userId)).tier, policy };
+}
+
+/** The same membership decision as getMembershipAccess, using the caller's
+ * transaction for both entitlement and credits enrollment. Unlike the legacy
+ * best-effort read, an unavailable source rejects the regional queue instead
+ * of interpreting an outage as a permission decision. */
+export async function readMembershipAccessInTransaction(
+  tx: import("postgres").TransactionSql,
+  userId: string,
+): Promise<{ tier: MembershipTier; policy: ReturnType<typeof membershipPolicy> }> {
+  const policy = membershipPolicy();
+  if (policy === "v1") return { tier: "free", policy };
+  const config = userCreditConfig(userId);
+  // Avoid executing a query against an absent optional table inside a PG
+  // transaction: even a caught undefined-table error aborts the transaction.
+  const [relation] = await tx`SELECT to_regclass('credit_user_policies') IS NOT NULL AS present`;
+  const credits = !relation.present && config.mode === "off" && !config.readEnabled
+    ? false
+    : await isCreditAccount(tx, userId, config);
+  const entitlement = await readEntitlementSources(tx, userId);
+  return { tier: membershipTierOf(entitlement, credits ? "credits" : "legacy"), policy };
 }
 
 /**

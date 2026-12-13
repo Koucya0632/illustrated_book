@@ -1,4 +1,5 @@
 import { regionalCatalogueActive } from "@/lib/australian-word-variants";
+import { explicitAtlasSearchRoute } from "@/lib/explicit-atlas-search-route";
 // Word search. The result set is scoped to a learning direction — the SQL
 // resolves ids, then filters them against `getAllCardWords(lang, direction)` —
 // so 搜尋日文 and 搜尋英文 return different rows for the same query.
@@ -43,6 +44,8 @@ async function readCallerSettings() {
 }
 
 export async function GET(req: Request) {
+  const blocked = await explicitAtlasSearchRoute(req);
+  if (blocked) return blocked;
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").trim();
   // Ceiling matches DAILY_GOAL_MAX-style upper bound: SearchClient's "顯示

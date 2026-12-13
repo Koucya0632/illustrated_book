@@ -124,7 +124,10 @@ export function buildStorageObjects(plan: PublishPlan, exampleIds: Record<string
     exampleIds, plan.summary.storageObjects);
 }
 
-export async function verifyRemoteObject(storage: Pick<StoragePort, "fetch">, object: StorageObjectPlan) {
+export type RemoteObjectEvidence = Pick<StorageObjectPlan, "key" | "url" | "contentSha256" | "mimeType"> &
+  {bytes?: number};
+
+export async function verifyRemoteObject(storage: Pick<StoragePort, "fetch">, object: RemoteObjectEvidence) {
   const response = await storage.fetch(object.url);
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`${object.key}: remote HTTP ${response.status}`);
@@ -133,12 +136,12 @@ export async function verifyRemoteObject(storage: Pick<StoragePort, "fetch">, ob
   if (contentType !== object.mimeType) {
     throw new Error(`${object.key}: remote content type ${contentType ?? "missing"} differs from ${object.mimeType}`);
   }
-  if (response.bytes.length !== object.bytes || sha256(response.bytes) !== object.contentSha256) {
-    throw new Error(`${object.key}: remote bytes do not match the local artifact`);
+  if ((object.bytes !== undefined && response.bytes.length !== object.bytes) || sha256(response.bytes) !== object.contentSha256) {
+    throw new Error(`${object.key}: remote bytes do not match the expected artifact`);
   }
 }
 
-export async function verifyAllRemoteObjects(storage: Pick<StoragePort, "fetch">, objects: StorageObjectPlan[]) {
+export async function verifyAllRemoteObjects(storage: Pick<StoragePort, "fetch">, objects: readonly RemoteObjectEvidence[]) {
   for (let index = 0; index < objects.length; index += 20) {
     await Promise.all(objects.slice(index, index + 20).map((object) => verifyRemoteObject(storage, object)));
   }

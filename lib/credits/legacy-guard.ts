@@ -3,7 +3,7 @@ import { CreditError, type CreditConfig } from "./policy";
 import { canReplaceLegacy } from "./cutover";
 
 /** A server cohort remains authoritative even when new operations are paused. */
-export async function isCreditAccount(sql: postgres.Sql | null, userId: string, config: CreditConfig): Promise<boolean> {
+export async function isCreditAccount(sql: postgres.Sql | postgres.TransactionSql | null, userId: string, config: CreditConfig): Promise<boolean> {
   const active = config.mode !== "off" || config.readEnabled;
   if (!sql) {
     if (active) throw new CreditError("credits_unavailable");

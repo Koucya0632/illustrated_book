@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CardWord } from "@/types";
-import { useSettings } from "./SettingsProvider";
+import { useAtlasSelection,useSettings } from "./SettingsProvider";
+import { atlasRequestPath,atlasResponseMatches } from "@/lib/atlas-request";
 
 export interface SearchState {
   results: CardWord[];
@@ -43,6 +44,8 @@ export function useSearch(
   // rows, and the request left the scope for the server to guess from settings
   // it may not have received yet.
   const { uiLang, learningDirection } = useSettings();
+  const scope = useAtlasSelection();
+  const contextKey = scope ? `${scope.subject}/${scope.revision}/${uiLang}` : `public/${learningDirection}/${uiLang}`;
   const [state, setState] = useState<SearchState>({
     results: [],
     loading: false,
@@ -50,37 +53,41 @@ export function useSearch(
   });
   // Bump on each effect run so stale fetches can short-circuit.
   const reqId = useRef(0);
+  const [resultContext,setResultContext] = useState(contextKey);
 
   useEffect(() => {
     const q = query.trim();
+    const id = ++reqId.current;
+    setResultContext(contextKey);
     if (!q) {
       setState({ results: [], loading: false, source: "idle" });
       return;
     }
 
     const cacheKey = `${q}|${limit}|${uiLang}|${learningDirection}`;
-    const cached = readCache(cacheKey);
+    const cached = scope ? undefined : readCache(cacheKey);
     if (cached) {
       setState({ results: cached, loading: false, source: "cache" });
       return;
     }
 
-    setState((s) => ({ ...s, loading: true }));
-    const id = ++reqId.current;
+    setState({results:[], loading:true, source:"idle"});
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(
+        const url = atlasRequestPath(
           `/api/search?q=${encodeURIComponent(q)}&limit=${limit}` +
             `&lang=${encodeURIComponent(uiLang)}` +
             `&learning=${encodeURIComponent(learningDirection)}`,
-          { signal: controller.signal },
+          scope,uiLang,
         );
+        const res = await fetch(url,{signal:controller.signal,...(scope ? {cache:"no-store" as const} : {})});
         if (id !== reqId.current) return;
         if (!res.ok) throw new Error(`search ${res.status}`);
         const json = (await res.json()) as { results: CardWord[] };
         if (id !== reqId.current) return;
-        writeCache(cacheKey, json.results);
+        if(!atlasResponseMatches(json,scope) || !Array.isArray(json.results)) throw Error("Search scope changed");
+        if(!scope)writeCache(cacheKey, json.results);
         setState({
           results: json.results,
           loading: false,
@@ -100,7 +107,7 @@ export function useSearch(
     };
     // A direction switch re-runs the search rather than leaving the previous
     // language's rows on screen.
-  }, [query, debounceMs, limit, uiLang, learningDirection]);
+  }, [query, debounceMs, limit, uiLang, learningDirection,scope,contextKey]);
 
-  return state;
+  return contextKey === resultContext ? state : {results:[],loading:!!query.trim(),source:"idle"};
 }

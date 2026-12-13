@@ -15,13 +15,24 @@ import { studyStats } from "@/lib/cards-db";
 import { atlasStudyStats, savedCommunityDueCount, savedCommunityNewCount, savedCommunityStats } from "@/lib/atlas-db";
 import { getSettings } from "@/lib/users-db";
 import { studyDeckFor, targetLanguageFor } from "@/lib/settings";
+import { createScopedStudyStatsRoute } from "@/lib/scoped-study-stats-route";
+import { scopedAtlasEnabled } from "@/lib/scoped-atlas-availability";
+import { getVerifiedScopedSession } from "@/lib/scoped-auth-session";
+import { scopedSessionActive } from "@/lib/scoped-session-db";
+import { getSql } from "@/lib/db";
 import { readLearningDirection } from "@/lib/cache-headers";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const scopedStudyStats = createScopedStudyStatsRoute({
+  enabled:scopedAtlasEnabled, sql:getSql, authenticatedSession:getVerifiedScopedSession, sessionActive:scopedSessionActive,
+});
+
 export async function GET(req: Request) {
   if (req.signal.aborted) return new NextResponse(null, { status: 499 });
+  const scoped = await scopedStudyStats(req);
+  if (scoped) return scoped;
   const userId = await getCurrentUserIdFast();
   if (!userId) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   // Multi-theme filter — same shape as /api/study/queue. Empty list = no

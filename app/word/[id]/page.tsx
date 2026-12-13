@@ -7,6 +7,8 @@ import { WordTile, scoreTier } from "@/components/tuji/ui";
 import { getCategoriesFromDb } from "@/lib/categories-db";
 import { getCurrentUserId } from "@/lib/current-user";
 import { getLearningWord } from "@/lib/data";
+import { getWebAtlasCategories,getWebAtlasSelection,getWebAtlasWord } from "@/lib/web-atlas-scope";
+import { effectiveAtlasSettings } from "@/lib/atlas-request";
 import { applyDecay } from "@/lib/mastery";
 import { getMasteryRow, getSettings } from "@/lib/users-db";
 import { DEFAULT_SETTINGS } from "@/lib/settings";
@@ -83,7 +85,8 @@ export async function generateMetadata(props: { params: Promise<{ id: string }> 
 export default async function WordDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const userId = await getCurrentUserId();
-  const settings = userId ? await getSettings(userId) : DEFAULT_SETTINGS;
+  const selection = userId ? await getWebAtlasSelection() : null;
+  const settings = effectiveAtlasSettings(userId ? await getSettings(userId) : DEFAULT_SETTINGS,selection);
   const lang = settings.uiLang;
   const tr = (key: string, vars?: Record<string, string | number>) => t(lang, key, vars);
 
@@ -91,9 +94,9 @@ export default async function WordDetailPage(props: { params: Promise<{ id: stri
   // compact panel so every page teaches both 日文 and 英文.
   const counterpartDirection = settings.learningDirection === "zh-ja" ? "zh-en" : "zh-ja";
   const [w, counterpart, cats] = await Promise.all([
-    getLearningWord(params.id, lang, settings.learningDirection),
-    getLearningWord(params.id, lang, counterpartDirection),
-    getCategoriesFromDb(lang, settings.learningDirection),
+    selection ? getWebAtlasWord(params.id,lang,selection) : getLearningWord(params.id, lang, settings.learningDirection),
+    selection ? getWebAtlasWord(params.id,lang,selection,counterpartDirection) : getLearningWord(params.id, lang, counterpartDirection),
+    selection ? getWebAtlasCategories(lang,selection).then(result=>result.categories) : getCategoriesFromDb(lang, settings.learningDirection),
   ]);
   if (!w) notFound();
   const wordLanguage = w.targetLanguage ?? (settings.learningDirection === "zh-ja" ? "ja" : "en");

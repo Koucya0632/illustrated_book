@@ -11,6 +11,7 @@ import { canonical, sameValue, type PublishPlan } from "./plan";
 import { assertVerifiedSharedPlan } from "./publication-scope";
 import { isChubu01Publication } from "./chubu01-publication";
 import { isJapanPublication, type JapanCategorySnapshot, type JapanPublishedDependency } from "./japan-publication";
+import { CHUGOKU_DEPENDENCIES } from "../japan-releases";
 import type { ApplyManifest } from "./publish";
 import { verifyAllRemoteObjects, type StoragePort } from "./storage";
 
@@ -877,6 +878,11 @@ export async function countUserReferences(sql: Sql | Tx, ids: string[], category
  * Storage objects are content-addressed and kept; the manifest lists them. */
 export async function rollbackDatabase(sql: Sql, plan: PublishPlan, manifest: ApplyManifest) {
   assertVerifiedSharedPlan(plan);
+  // Regional releases reuse these words without database relations. Until a
+  // complete cross-release dependency check exists, any deletion is unsafe.
+  if (isJapanPublication(plan) && plan.release === CHUGOKU_DEPENDENCIES) {
+    throw new Error("rollback refused: cross-release dependencies are not fully tracked");
+  }
   const ids = plan.entries.map((item: any) => item.word.id);
   const english = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.en));
   const japanese = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.ja));

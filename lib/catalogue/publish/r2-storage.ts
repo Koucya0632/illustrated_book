@@ -5,6 +5,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { CHUBU01 } from "../../storage/chubu01-media";
+import { japanReleaseMediaDirectory } from "../../storage/japan-release-media";
 import type { JapanTravelRelease } from "../japan-releases";
 import type { ReleaseBucket, StoragePort } from "./storage";
 
@@ -59,7 +60,8 @@ async function readR2LockRules(
 export async function verifyJapanRetentionScope(env: NodeJS.ProcessEnv, release: JapanTravelRelease | typeof CHUBU01) {
   const target = r2PublisherTarget(env);
   const rules = await readR2LockRules(target, env.R2_PUBLISHER_LOCK_READ_TOKEN?.trim());
-  const expected = ["word-images", "word-audio"].map(bucket => `${bucket}/japan/${release}/`);
+  const directory = release === CHUBU01 ? `japan/${CHUBU01}/` : japanReleaseMediaDirectory(release);
+  const expected = ["word-images", "word-audio"].map(bucket => `${bucket}/${directory}`);
   if (rules.some(rule => !rule || typeof rule.enabled !== "boolean")) {
     throw new Error("publisher could not verify the scope of an R2 bucket lock rule");
   }

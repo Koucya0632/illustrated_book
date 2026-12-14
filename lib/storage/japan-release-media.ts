@@ -1,11 +1,12 @@
-import { isJapanTravelRelease, type JapanTravelRelease } from "../catalogue/japan-releases";
+import { isJapanTravelRelease, japanMediaRetentionRelease, type JapanTravelRelease } from "../catalogue/japan-releases";
 import { parsePublicObjectUrl } from "./public-objects";
 
 export const CHUBU01_DEPENDENCIES = "travel-chubu-01-dependencies";
 export type JapanMediaRelease = JapanTravelRelease | typeof CHUBU01_DEPENDENCIES;
 
 export function japanReleaseMediaDirectory(release: JapanMediaRelease) {
-  return `japan/${release}/`;
+  const retentionRelease = release === CHUBU01_DEPENDENCIES ? release : japanMediaRetentionRelease(release);
+  return `japan/${retentionRelease}/`;
 }
 
 export function japanReleaseForMediaPath(key: string) {

@@ -1,4 +1,8 @@
 {
+  "travel-chugoku-01-dependencies": [
+    "beach", "cliff", "fishing-boat", "forest", "hiking-trail", "hydrangea", "lighthouse",
+    "paper-crane", "rock", "squid", "stone-buddha", "sunset", "tea-house"
+  ],
   "travel-kanto-01": [
     "beach",
     "cave",

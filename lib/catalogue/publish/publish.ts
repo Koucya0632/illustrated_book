@@ -28,10 +28,12 @@ import { loadSharedPlan } from "./publication-scope";
 import { sameValue, sha256 } from "./plan";
 import { isChubu01Publication } from "./chubu01-publication";
 import { isJapanPublication } from "./japan-publication";
+import { CHUGOKU_DEPENDENCIES } from "../japan-releases";
 import {
   buildStorageObjects,
   stageStorage,
   verifyAllRemoteObjects,
+  verifyRemoteObject,
   type StorageObjectPlan,
   type StoragePort,
 } from "./storage";
@@ -53,6 +55,7 @@ export interface ApplyManifest {
     | "rollback-failed"
     | "rolled-back"
     | "rolled-back-storage-retained"
+    | "abandoned-storage-retained"
     | "failed";
   createdAt: string;
   updatedAt: string;
@@ -68,6 +71,8 @@ export interface ApplyManifest {
   failure?: string;
   appliedAt?: string;
   rolledBackAt?: string;
+  abandonedAt?: string;
+  abandonedStorage?: { present: number; absent: number };
 }
 
 /** Which database and Storage this run is pointed at. */
@@ -216,13 +221,76 @@ async function executeRelease(
     if (manifest.storageTargetFingerprint !== target.storageFingerprint) {
       throw new Error("rollback refused: physical Storage target differs from the apply manifest");
     }
+    if (planSha256 !== manifest.planSha256) {
+      throw new Error("rollback refused: publish plan digest changed");
+    }
+    if (isJapanPublication(plan) && plan.release === CHUGOKU_DEPENDENCIES) {
+      // This is abandonment of an unfinished attempt, never a deletion of
+      // published or draft words. Keep all immutable objects for audit.
+      if (!["prepared", "ids-reserved", "uploading", "uploaded", "failed"].includes(manifest.status)) {
+        throw new Error("rollback refused: cross-release dependencies are not fully tracked");
+      }
+      if (path.dirname(manifestFile) !== journalDirectory || !/^apply-manifest-.*\.json$/.test(path.basename(manifestFile)) ||
+          manifest.planFile !== relative(planFile)) {
+        throw new Error("abandon refused: manifest path or original plan differs");
+      }
+      const resolvedIds = Object.keys(manifest.resolvedExampleIds);
+      if (manifest.storageObjects.length === 0) {
+        if (resolvedIds.length !== 0) throw new Error("abandon refused: incomplete Storage journal");
+      } else {
+        const expectedOwners = plan.entries.flatMap((item: any) => item.examples.map((example: any) => example.ownerKey));
+        const values = Object.values(manifest.resolvedExampleIds);
+        if (!sameValue([...resolvedIds].sort(), expectedOwners.sort()) ||
+            values.some(id => !/^[1-9][0-9]*$/.test(id)) || new Set(values).size !== values.length) {
+          throw new Error("abandon refused: invalid example ID journal");
+        }
+        assertManifestStoragePlan(manifest.storageObjects, buildStorageObjects(plan, manifest.resolvedExampleIds));
+      }
+      await deps.verifyRetentionScope!();
+      if (manifest.storageObjects.length && !storage.assertRetention) throw new Error("abandon refused: missing retention verification");
+      if (manifest.storageObjects.length) await storage.assertRetention!(manifest.storageObjects);
+      const byBucket = new Map([
+        ["word-images", new Set(await storage.list("word-images"))],
+        ["word-audio", new Set(await storage.list("word-audio"))],
+      ]);
+      let present = 0;
+      for (const object of manifest.storageObjects) {
+        if (![object.existedBefore, object.uploadedByRun, object.uploadIntent, object.verified].every(value => typeof value === "boolean") ||
+            (object.uploadedByRun && !object.uploadIntent)) throw new Error("abandon refused: invalid Storage journal flags");
+        const exists = byBucket.get(object.bucket)?.has(object.storagePath);
+        if (exists) { await verifyRemoteObject(storage, object); present++; }
+        else if (object.existedBefore || object.uploadedByRun || object.verified) {
+          throw new Error("abandon refused: recorded Storage object is missing");
+        } else if (object.uploadIntent) {
+          // An interrupted create may have succeeded despite a failed writer
+          // response. Require the public read to agree it is absent too.
+          const probe = await storage.fetch(object.url);
+          if (probe.status !== 404) throw new Error("abandon refused: interrupted Storage intent has uncertain state");
+        }
+      }
+      await assertHeld();
+      await sql.begin(async tx => {
+        await tx.unsafe("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE");
+        await tx`SELECT pg_advisory_xact_lock(hashtext('tuji-release-publisher'), hashtext('japan-travel-catalogue'))`;
+        await tx.unsafe("LOCK TABLE words IN SHARE ROW EXCLUSIVE MODE");
+        const ids = plan.entries.map((item: any) => item.word.id);
+        const [result] = await tx`SELECT count(*)::int AS count FROM words WHERE id = ANY(${ids})`;
+        if (result.count !== 0) throw new Error("abandon refused: planned words exist in the database");
+        await assertHeld();
+      });
+      manifest.status = "abandoned-storage-retained";
+      manifest.abandonedAt = new Date().toISOString();
+      manifest.updatedAt = manifest.abandonedAt;
+      manifest.abandonedStorage = { present, absent: manifest.storageObjects.length - present };
+      await assertHeld();
+      writeApplyManifest(manifestFile, manifest);
+      log(`abandoned unwritten publication; all ${present} present objects retained`);
+      return { mode: "rollback", status: manifest.status, manifestFile, preflight: null };
+    }
     if (![
       "draft-inserted", "uploading", "uploaded", "applied", "failed", "rolling-back", "rollback-failed",
     ].includes(manifest.status)) {
       throw new Error(`rollback refused from manifest status ${manifest.status}`);
-    }
-    if (planSha256 !== manifest.planSha256) {
-      throw new Error("rollback refused: publish plan digest changed");
     }
     const journal = async () => {
       await assertHeld();
@@ -306,7 +374,7 @@ async function executeRelease(
         const prior = readJson<ApplyManifest>(path.join(directory, file));
         return prior.series === plan.series &&
           prior.databaseHostFingerprint === target.hostFingerprint &&
-          !["applied", "rolled-back", "rolled-back-storage-retained"].includes(prior.status);
+          !["applied", "rolled-back", "rolled-back-storage-retained", "abandoned-storage-retained"].includes(prior.status);
       });
     if (unfinished) {
       throw new Error(`unfinished publication exists: resume ${relative(path.join(directory, unfinished))} with --resume`);

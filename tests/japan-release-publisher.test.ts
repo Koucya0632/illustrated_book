@@ -9,11 +9,12 @@ import sharp from "sharp";
 import registry from "../data/japan-travel-release-ids.json";
 import { newJapanTravelWordIds, previouslyPublishedJapanWordIds, type JapanTravelRelease } from "../lib/catalogue/japan-releases";
 import { isGuardedWord } from "../lib/catalogue/releases";
-import { snapshotJapanCategories, snapshotJapanDependencies } from "../lib/catalogue/publish/database";
+import { rollbackDatabase, snapshotJapanCategories, snapshotJapanDependencies } from "../lib/catalogue/publish/database";
 import { prepareJapanPublication } from "../lib/catalogue/publish/japan-publication";
 import { digest, sha256 } from "../lib/catalogue/publish/plan";
 import { databaseHostFingerprint, loadPlan, publishRelease, type ApplyManifest } from "../lib/catalogue/publish/publish";
 import { verifyJapanRetentionScope } from "../lib/catalogue/publish/r2-storage";
+import { japanReleaseMediaDirectory } from "../lib/storage/japan-release-media";
 import { FIXTURE_ASSET_BASE, memoryStorage } from "./helpers/release-fixture";
 import { CATALOGUE_TABLES, migrateDdlFor } from "./helpers/migrate-ddl";
 
@@ -218,14 +219,15 @@ test("only authorized Chugoku examples admit their respective tap limits", async
   await assert.rejects(prepare(other), /tappable spans are incomplete/);
 });
 
-test("all 11 finalized batches use the same admission and exact retained R2 prefixes", async t => {
+test("all registered batches use the same admission and exact retained R2 prefixes", async t => {
   const fixture = await reviewFixture(t);
-  assert.equal(releases.length, 11);
+  assert.equal(releases.length, 12);
   assert.equal(new Set(Object.values(registry).flat()).size, 242);
   const environment = { NODE_ENV: "test" as const, R2_ACCOUNT_ID: "a".repeat(32), R2_BUCKET: "fixture", NEXT_PUBLIC_ASSET_BASE_URL: FIXTURE_ASSET_BASE,
     R2_PUBLISHER_LOCK_READ_TOKEN: "test" };
-  const rules = releases.flatMap(release => ["word-images", "word-audio"].map(bucket => ({
-    prefix: `${bucket}/japan/${release}/`, enabled: true, condition: { type: "Indefinite" },
+  const directories = [...new Set(releases.map(japanReleaseMediaDirectory))];
+  const rules = directories.flatMap(directory => ["word-images", "word-audio"].map(bucket => ({
+    prefix: `${bucket}/${directory}`, enabled: true, condition: { type: "Indefinite" },
   })));
   t.mock.method(globalThis, "fetch", async () => Response.json({ success: true, result: { rules } }));
   for (const release of releases) {
@@ -245,8 +247,60 @@ test("all 11 finalized batches use the same admission and exact retained R2 pref
     const changed = fixture.writePlan(release, { ...content, planDigest: digest(content) }, "-changed");
     assert.throws(() => loadPlan(changed, fixture.root, release), /differs from finalized content/);
     const { verifiedPrefixes } = await verifyJapanRetentionScope(environment, release);
-    assert.deepEqual(verifiedPrefixes, [`word-images/japan/${release}/`, `word-audio/japan/${release}/`]);
+    const directory = japanReleaseMediaDirectory(release);
+    assert.deepEqual(verifiedPrefixes, [`word-images/${directory}`, `word-audio/${directory}`]);
   }
+});
+
+test("Chugoku dependencies are exact, preserve source batch coverage and reuse only the existing lock", async t => {
+  const release = "travel-chugoku-01-dependencies";
+  const expected = ["beach", "cliff", "fishing-boat", "forest", "hiking-trail", "hydrangea", "lighthouse",
+    "paper-crane", "rock", "squid", "stone-buddha", "sunset", "tea-house"].sort();
+  assert.deepEqual([...newJapanTravelWordIds(release)].sort(), expected);
+  assert.deepEqual(previouslyPublishedJapanWordIds(release), []);
+  assert.equal(japanReleaseMediaDirectory(release), "japan/travel-chugoku-01/");
+  for (const id of expected) {
+    const owners = releases.filter(batch => batch !== release && registry[batch].includes(id as never));
+    assert.equal(owners.length, 1, `expected exactly one source batch for ${id}`);
+    assert.ok(previouslyPublishedJapanWordIds(owners[0]).includes(id));
+    assert.ok(!newJapanTravelWordIds(owners[0]).includes(id));
+  }
+  const fixture = await reviewFixture(t);
+  const snapshot = { categories: [{ id: "fixture-live" }, { id: "fixture-second" }], translations: [] };
+  for (const source of ["travel-kanto-01", "travel-kanto-02", "travel-hokkaido-01", "travel-kyushu-01", "travel-okinawa-01", "travel-okinawa-02", "travel-chubu-02"] as const) {
+    fixture.finalize(source);
+    await assert.rejects(prepareJapanPublication(codeRoot, fixture.root, source, snapshot, "database", "storage", []), /dependency snapshot is incomplete/);
+    const reused = previouslyPublishedJapanWordIds(source).map(id =>
+      ({ id, word: id, category: "fixture-live", image_url: FIXTURE_ASSET_BASE, ja: id })).sort((a, b) => a.id.localeCompare(b.id));
+    const sourcePlan = await prepareJapanPublication(codeRoot, fixture.root, source, snapshot, "database", "storage", reused);
+    assert.equal(sourcePlan.entries.length + sourcePlan.reused.length, registry[source].length);
+  }
+  fixture.finalize(release);
+  const plan = await prepareJapanPublication(codeRoot, fixture.root, release, snapshot, "database", "storage", []);
+  assert.equal(plan.summary.words, 13);
+  assert.equal(plan.summary.storageObjects, 52);
+  for (const entry of plan.entries) {
+    assert.ok(entry.image.storagePath.startsWith("japan/travel-chugoku-01/"));
+    assert.ok(entry.headwordAudio[0].storagePath.startsWith("japan/travel-chugoku-01/"));
+    assert.ok(entry.examples.every(example => example.audio[0].storagePath.startsWith("japan/travel-chugoku-01/")));
+  }
+  fixture.finalize(release, false, undefined, entries => entries.pop());
+  await assert.rejects(prepareJapanPublication(codeRoot, fixture.root, release, snapshot, "database", "storage", []), /registered word IDs/);
+});
+
+test("Chugoku dependency retention cannot be replaced by a different or broader lock", async t => {
+  const environment = { NODE_ENV: "test" as const, R2_ACCOUNT_ID: "a".repeat(32), R2_BUCKET: "fixture", NEXT_PUBLIC_ASSET_BASE_URL: FIXTURE_ASSET_BASE,
+    R2_PUBLISHER_LOCK_READ_TOKEN: "test" };
+  let rules: object[] = ["word-images", "word-audio"].map(bucket => ({
+    prefix: `${bucket}/japan/travel-chugoku-01/`, enabled: true, condition: { type: "Indefinite" },
+  }));
+  t.mock.method(globalThis, "fetch", async () => Response.json({ success: true, result: { rules } }));
+  const verified = await verifyJapanRetentionScope(environment, "travel-chugoku-01-dependencies");
+  assert.deepEqual(verified.verifiedPrefixes, ["word-images/japan/travel-chugoku-01/", "word-audio/japan/travel-chugoku-01/"]);
+  rules = rules.slice(0, 1);
+  await assert.rejects(verifyJapanRetentionScope(environment, "travel-chugoku-01-dependencies"), /missing an enabled indefinite lock/);
+  rules.push({ prefix: "word-audio/japan/", enabled: true, condition: { type: "Indefinite" } });
+  await assert.rejects(verifyJapanRetentionScope(environment, "travel-chugoku-01-dependencies"), /retention extends outside/);
 });
 
 test("Japan publisher applies, resumes and rolls back mixed categories on isolated PostgreSQL", { skip: !db }, async t => {
@@ -323,6 +377,73 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     const unknownExample = (await sql`SELECT m.model FROM word_example_media m JOIN word_examples e ON e.id = m.example_id WHERE e.word_id = ${plan.entries[0].word.id} AND e.sort_order = 0 AND m.locale = 'ja-JP'`)[0];
     assert.equal(unknownExample.model, null);
 
+    // Publish the cross-batch subset first; source batches must then reuse its
+    // rows instead of attempting a second insert.
+    const dependencyRelease = "travel-chugoku-01-dependencies";
+    fixture.finalize(dependencyRelease, false, undefined, entries => {
+      for (const entry of entries) entry.word.category = "fixture-second";
+    });
+    const dependencyBefore = await snapshotJapanCategories(sql, ["fixture-second"]);
+    let dependencyPlan = await prepareJapanPublication(codeRoot, fixture.root, dependencyRelease,
+      dependencyBefore, hostFingerprint, target.storageFingerprint, []);
+    let dependencyFile = fixture.writePlan(dependencyRelease, dependencyPlan);
+    const dependencyMock = memoryStorage();
+    const dependencyDeps = { ...deps, storage: dependencyMock.storage, expectedRelease: dependencyRelease };
+    assert.equal((await publishRelease(dependencyFile, { mode: "dry-run" }, dependencyDeps)).status, "dry-run");
+    dependencyMock.state.failAfterPuts = 1;
+    await assert.rejects(publishRelease(dependencyFile, { mode: "apply", ...confirmed }, dependencyDeps));
+    const dependencyDirectory = path.join(fixture.root, "output", `${dependencyRelease}-publication`);
+    const abandonedJournal = path.join(dependencyDirectory, fs.readdirSync(dependencyDirectory).find(n => n.startsWith("apply-manifest-"))!);
+    const failedBytes = fs.readFileSync(abandonedJournal);
+    const failedManifest: ApplyManifest = JSON.parse(failedBytes.toString("utf8"));
+    assert.equal(failedManifest.status, "failed");
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: abandonedJournal, ...confirmed, confirmStorage: "wrong" }, dependencyDeps), /write refused/);
+    assert.deepEqual(fs.readFileSync(abandonedJournal), failedBytes);
+    const modifiedManifest = structuredClone(failedManifest);
+    modifiedManifest.storageObjects[0].contentSha256 = "0".repeat(64);
+    fs.writeFileSync(abandonedJournal, JSON.stringify(modifiedManifest));
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: abandonedJournal, ...confirmed }, dependencyDeps), /manifest Storage plan/);
+    fs.writeFileSync(abandonedJournal, failedBytes);
+    const [objectKey, originalObject] = [...dependencyMock.objects.entries()][0];
+    dependencyMock.objects.set(objectKey, { ...originalObject, bytes: Buffer.from("changed") });
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: abandonedJournal, ...confirmed }, dependencyDeps), /remote bytes do not match/);
+    assert.deepEqual(fs.readFileSync(abandonedJournal), failedBytes);
+    dependencyMock.objects.set(objectKey, originalObject);
+    const uncertain = failedManifest.storageObjects.find(object => object.uploadIntent && !object.uploadedByRun)!;
+    assert.ok(uncertain);
+    const originalFetch = dependencyMock.storage.fetch;
+    dependencyMock.storage.fetch = async url => url === uncertain.url ?
+      { status: 200, contentType: uncertain.mimeType, bytes: Buffer.from("ambiguous") } : originalFetch(url);
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: abandonedJournal, ...confirmed }, dependencyDeps), /Storage intent has uncertain state/);
+    assert.deepEqual(fs.readFileSync(abandonedJournal), failedBytes);
+    dependencyMock.storage.fetch = originalFetch;
+    const firstDependency = dependencyPlan.entries[0].word;
+    await sql`INSERT INTO words (id, word, category, part_of_speech, pronunciation, image_url, status)
+      VALUES (${firstDependency.id}, 'outside partial insert', 'fixture-second', 'noun', '', 'https://assets.fixture.test/partial.webp', 'draft')`;
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: abandonedJournal, ...confirmed }, dependencyDeps), /planned words exist/);
+    assert.deepEqual(fs.readFileSync(abandonedJournal), failedBytes);
+    await sql`DELETE FROM words WHERE id = ${firstDependency.id}`;
+    const retainedCount = dependencyMock.objects.size;
+    assert.equal((await publishRelease(dependencyFile, { mode: "rollback", manifest: abandonedJournal, ...confirmed }, dependencyDeps)).status, "abandoned-storage-retained");
+    const abandoned: ApplyManifest = JSON.parse(fs.readFileSync(abandonedJournal, "utf8"));
+    assert.deepEqual(abandoned.abandonedStorage, { present: retainedCount, absent: 52 - retainedCount });
+    assert.equal(dependencyMock.objects.size, retainedCount);
+    await assert.rejects(publishRelease(dependencyFile, { mode: "apply", resume: abandonedJournal, ...confirmed }, dependencyDeps), /resume refused/);
+    // A reviewed correction changes the pinned source and requires a new plan.
+    fixture.finalize(dependencyRelease, false, entry => { entry.word.en = `corrected ${entry.word.en}`; }, entries => {
+      for (const entry of entries) entry.word.category = "fixture-second";
+    });
+    const correctedPlan = await prepareJapanPublication(codeRoot, fixture.root, dependencyRelease,
+      dependencyBefore, hostFingerprint, target.storageFingerprint, []);
+    assert.notEqual(correctedPlan.planDigest, dependencyPlan.planDigest);
+    dependencyPlan = correctedPlan;
+    dependencyFile = fixture.writePlan(dependencyRelease, dependencyPlan, "-corrected");
+    dependencyMock.state.failAfterPuts = Infinity;
+    const dependencyApplied = await publishRelease(dependencyFile, { mode: "apply", ...confirmed }, dependencyDeps);
+    assert.equal(dependencyApplied.status, "applied");
+    const dependencyJournal = dependencyApplied.manifestFile!;
+    assert.equal(dependencyMock.objects.size, 52);
+
     const other = "travel-okinawa-01";
     fixture.finalize(other, true);
     const existing = await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]);
@@ -333,6 +454,14 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     const otherDeps = { ...deps, expectedRelease: other };
     assert.equal((await publishRelease(otherFile, { mode: "apply", ...confirmed }, otherDeps)).status, "applied");
     assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]), existing);
+    // The source release reuses cliff/rock/sunset logically, without any
+    // database relation. Deleting the cross-batch release must still refuse.
+    const dependencyManifestBytes = fs.readFileSync(dependencyJournal);
+    const dependencyManifest: ApplyManifest = JSON.parse(dependencyManifestBytes.toString("utf8"));
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: dependencyJournal, ...confirmed }, dependencyDeps), /cross-release dependencies are not fully tracked/);
+    assert.deepEqual(fs.readFileSync(dependencyJournal), dependencyManifestBytes);
+    await assert.rejects(rollbackDatabase(sql, loadPlan(dependencyFile, fixture.root, dependencyRelease).plan, dependencyManifest), /cross-release dependencies are not fully tracked/);
+    assert.equal((await sql`SELECT count(*)::int AS n FROM words WHERE id = ANY(${newJapanTravelWordIds(dependencyRelease)})`)[0].n, 13);
     await assert.rejects(publishRelease(file, { mode: "rollback", manifest: journal, ...confirmed }, deps), /category is used by other words/);
     const otherDir = path.join(fixture.root, "output", `${other}-publication`);
     const otherJournal = path.join(otherDir, fs.readdirSync(otherDir).find(item => item.startsWith("apply-manifest-"))!);
@@ -340,7 +469,7 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     assert.equal((await publishRelease(file, { mode: "rollback", manifest: journal, ...confirmed }, deps)).status, "rolled-back-storage-retained");
     assert.deepEqual(await snapshotJapanCategories(sql, ["fixture-second", "outdoor-activities"]), original);
     assert.deepEqual(await snapshotJapanDependencies(sql, ["snow"]), prior);
-    assert.deepEqual(await snapshotJapanDependencies(sql, ["sea-turtle"]), otherPrior);
+    assert.deepEqual(await snapshotJapanDependencies(sql, previouslyPublishedJapanWordIds(other)), otherPrior);
     // Exercise the owner-specific Chugoku tap limits through an isolated transaction,
     // interrupted apply, resume, stored spans, and rollback.
     const chugoku = "travel-chugoku-01";
@@ -378,6 +507,10 @@ test("Japan publisher applies, resumes and rolls back mixed categories on isolat
     assert.equal((await publishRelease(chugokuFile, { mode: "rollback", manifest: chugokuJournal, ...confirmed }, chugokuDeps)).status, "rolled-back-storage-retained");
     const remaining = await sql`SELECT count(*)::int AS n FROM words WHERE id = ANY(${['crane-bird', 'camel']})`;
     assert.equal(remaining[0].n, 0);
+    // Refuse even after known source batches are rolled back: other logical
+    // dependants may exist and are not fully tracked by the database.
+    await assert.rejects(publishRelease(dependencyFile, { mode: "rollback", manifest: dependencyJournal, ...confirmed }, dependencyDeps), /cross-release dependencies are not fully tracked/);
+    assert.equal((await sql`SELECT count(*)::int AS n FROM words WHERE id = ANY(${newJapanTravelWordIds(dependencyRelease)})`)[0].n, 13);
 
   } finally {
     await lockSql.end();

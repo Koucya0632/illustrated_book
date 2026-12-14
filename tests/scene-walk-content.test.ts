@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import scenesCopy from "../data/scene-walk/scenes.json";
-import { localized, partnerOf, routeOf, sceneById, type WalkScene } from "../lib/scene-walk/content";
+import { localized, partnerOf, routeOf, sceneById, walkSceneOf, type WalkScene } from "../lib/scene-walk/content";
+import type { RawScene } from "../lib/scenes/package";
 
 test("the copy has the released konbini scene with both routes", () => {
   const scene = sceneById("konbini-checkout")!;
@@ -25,6 +27,19 @@ test("every released scene: route questions exist and listening questions have a
       assert.ok(q.lines.some((l) => l.speaker !== "screen"), `${q.id} has no spoken line`);
     }
   }
+});
+
+test("walkSceneOf reads an app's scene the way the copy was made", () => {
+  const raw = JSON.parse(readFileSync("tests/fixtures/scenes/konbini-checkout.json", "utf8")) as RawScene;
+  assert.deepEqual(walkSceneOf(raw), sceneById("konbini-checkout"));
+  assert.equal(walkSceneOf({ ...raw, destination: "australia" }).destination, "australia");
+});
+
+test("a scene with no stage is one route through all its questions", () => {
+  const raw = JSON.parse(readFileSync("tests/fixtures/scenes/konbini-checkout.json", "utf8")) as RawScene;
+  const scene = walkSceneOf({ ...raw, stage: null });
+  assert.deepEqual(scene.routes, [{ id: "all", title: raw.title, intent: raw.summary, questions: raw.questions.map(q => q.id) }]);
+  assert.ok(scene.questions.every(q => q.replies.length === 0));
 });
 
 test("unknown or unreleased scene ids give null", () => assert.equal(sceneById("nope"), null));

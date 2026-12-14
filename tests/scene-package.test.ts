@@ -30,7 +30,7 @@ test("a staged reply's clip is named by its words, the way the apps name it", ()
 test("a reply that is done rather than said has no clip", () => {
   const scene = copy();
   const id = Object.keys(scene.stage!.steps)[0];
-  scene.stage!.steps[id].replies = [{ text: "カードを出す", says: false }];
+  scene.stage!.steps[id].replies = [{ text: "カードを出す", meaning: scene.title, fits: true, says: false }];
   const before = mediaNamesOf(scene).audio.length;
   scene.stage!.steps[id].replies = [];
   assert.equal(mediaNamesOf(scene).audio.length, before);

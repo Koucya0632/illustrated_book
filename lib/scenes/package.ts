@@ -7,8 +7,8 @@ import type { LocalizedText } from "../scene-walk/content";
 
 export interface RawReply {
   text: string;
-  meaning?: LocalizedText;
-  fits?: boolean;
+  meaning: LocalizedText;
+  fits: boolean;
   /** false: the reply is done, not said, so it has no clip. */
   says?: boolean;
   show?: string[];

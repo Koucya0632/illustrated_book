@@ -8,6 +8,7 @@ import { createCreditWallet } from "../credits/wallet";
 import { topicChatRateLimit } from "../topic-chat/server";
 import { createTopicChatStore } from "../topic-chat/store";
 import { createSceneWalkModel, type SceneWalkModel } from "./model";
+import { createSceneSource, type SceneSource } from "./scene-source";
 import { createSceneWalkHandler } from "./service";
 
 /** Off unless switched on with 主題對話 and given a key — a deploy without any of them answers 404. */
@@ -21,6 +22,7 @@ function sqlOrThrow() {
 }
 
 let model: SceneWalkModel | undefined;
+let scenes: SceneSource | undefined;
 
 export const handleSceneWalkRequest = createSceneWalkHandler({
   currentUserId: getCurrentUserIdFast,
@@ -29,6 +31,7 @@ export const handleSceneWalkRequest = createSceneWalkHandler({
   wallet: () => createCreditWallet(sqlOrThrow()),
   store: () => createTopicChatStore(sqlOrThrow()),
   model: () => (model ??= createSceneWalkModel()),
+  scenes: () => (scenes ??= createSceneSource(sqlOrThrow())),
   hasLifetime: async userId => (await getEffectiveEntitlement(userId)).hasLifetime,
   rateLimit: topicChatRateLimit,
   record: entry => createAssistantUsageLog(sqlOrThrow())(entry),

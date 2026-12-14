@@ -34,7 +34,7 @@ export type SceneChannel = "published" | "draft";
 
 export class SceneReleaseError extends Error {
   constructor(
-    readonly code: "wrong_revision" | "wrong_code" | "no_draft" | "unpublishable_schema" | "nothing_to_roll_back" | "already_imported",
+    readonly code: "wrong_revision" | "wrong_code" | "no_draft" | "unpublishable_schema" | "unlisted" | "nothing_to_roll_back" | "already_imported",
     message: string,
   ) {
     super(message);
@@ -108,9 +108,21 @@ export async function importBundled(sql: Sql, pkgs: ScenePackage[], groups: Scen
   });
 }
 
-/** All of them or none. `code` is what the person saw in the Debug app, so a draft changed since then is refused. */
-export async function publishDrafts(sql: Sql, wanted: { id: string; code: string }[]): Promise<void> {
+/** What publishing is about to do to what the apps list. */
+export interface PublishChange {
+  scenes: { id: string; from: number | null; to: number }[];
+  groups: { from: SceneGroup[]; to: SceneGroup[] };
+}
+
+/**
+ * All of them or none. `code` is what the person saw in the Debug app, so a
+ * draft changed since then is refused. The groups go out with them, as the last
+ * push had them. `announce` hears what will change once nothing can refuse it.
+ */
+export async function publishDrafts(sql: Sql, wanted: { id: string; code: string }[],
+  announce: (change: PublishChange) => void = () => {}): Promise<void> {
   await change(sql, async tx => {
+    const before = await catalogFor(tx, "published");
     for (const { id, code } of wanted) {
       const [draft] = await tx<{ schema_version: number; package_file: string }[]>`
         SELECT schema_version, package_file FROM scene_releases WHERE scene_id = ${id} AND status = 'draft'`;
@@ -126,6 +138,20 @@ export async function publishDrafts(sql: Sql, wanted: { id: string; code: string
     }
     await tx`INSERT INTO scene_index (channel, groups) SELECT 'published', groups FROM scene_index WHERE channel = 'draft'
       ON CONFLICT (channel) DO UPDATE SET groups = EXCLUDED.groups, updated_at = now()`;
+
+    const after = await catalogFor(tx, "published");
+    // The last push may have come from a branch that does not have every scene.
+    const listed = new Set(after.groups.flatMap(group => group.scenes));
+    const unlisted = after.scenes.filter(scene => !listed.has(scene.id)).map(scene => scene.id);
+    if (unlisted.length) {
+      throw new SceneReleaseError("unlisted",
+        `the groups of the last push do not list ${unlisted.join(", ")}; push again from a checkout whose index.json lists every published scene`);
+    }
+    const revisionIn = (catalog: SceneCatalog, id: string) => catalog.scenes.find(scene => scene.id === id)?.revision;
+    announce({
+      scenes: wanted.map(({ id }) => ({ id, from: revisionIn(before, id) ?? null, to: revisionIn(after, id)! })),
+      groups: { from: before.groups, to: after.groups },
+    });
   });
 }
 

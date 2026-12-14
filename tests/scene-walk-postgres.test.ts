@@ -362,6 +362,15 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
         assert.equal(started.messages[0].ai!.line.text, "ask:konbini-checkout.heat");
       });
 
+      await t.test("a scene that became a members' one is refused, whatever version the app names", async () => {
+        await release(1);
+        await release(2, { access: "lifetime" });
+        const refused = await (await harness()).start({ sceneRevision: 1 });
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
+        assert.equal((await (await harness({ lifetime: true })).start({ sceneRevision: 1 })).status, 200);
+      });
+
       await t.test("an Australian scene cannot be walked", async () => {
         await release(1, { destination: "australia" });
         const h = await harness();

@@ -3,6 +3,7 @@
 import { publicJson } from "../cache-headers";
 import { publicObjectUrl } from "../storage/public-objects";
 import type { SceneCatalog, SceneChannel } from "./releases";
+import { remember } from "./remember";
 
 // Other catalogues may be served an hour stale (CATALOGUE_EDGE_CACHE). This one
 // may not: taking back a bad 場面 has to reach the apps in minutes.
@@ -15,6 +16,7 @@ export interface ScenesDependencies {
   /** SCENE_DRAFT_USER_IDS: account ids, comma separated. */
   draftUserIds(): string | undefined;
   logError(error: unknown): void;
+  now?: () => number;
 }
 
 export function createScenesHandlers(deps: ScenesDependencies) {
@@ -22,6 +24,7 @@ export function createScenesHandlers(deps: ScenesDependencies) {
   const read = async (channel: SceneChannel) => ({
     filesBase: publicObjectUrl("scene-media", "files"), ...await deps.catalog(channel),
   });
+  const published = remember(() => read("published"), 60_000, deps.now);
   const unavailable = (error: unknown) => {
     deps.logError(error);
     return Response.json({ error: "scenes_unavailable" }, { status: 503, headers: PRIVATE });
@@ -30,7 +33,7 @@ export function createScenesHandlers(deps: ScenesDependencies) {
   return {
     async published(request: Request): Promise<Response> {
       try {
-        const response = publicJson(await read("published"), request, true);
+        const response = publicJson(await published(), request, true);
         response.headers.set("Vercel-CDN-Cache-Control", EDGE_CACHE);
         return response;
       } catch (error) {

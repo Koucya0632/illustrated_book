@@ -4,7 +4,7 @@ import postgres from "postgres";
 import type { RawScene, ScenePackage } from "../lib/scenes/package";
 import {
   SceneReleaseError, bundledImages, catalogFor, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft,
-  type SceneGroup,
+  type PublishChange, type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 
@@ -94,6 +94,37 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.equal((await published("taxi")).package.scene.title.en, "又改了一次");
     assert.deepEqual((await catalogFor(sql, "published")).groups, groups("taxi"));
     await assert.rejects(publishDrafts(sql, [{ id: "taxi", code: changed.code }]), hasCode("no_draft"));
+  });
+
+  await t.test("publishing says what will change before it does", async () => {
+    await importBundled(sql, [pkg("cafe", 1)], groups("cafe"));
+    const cafe = await saveDraft(sql, pkg("cafe", 2), groups("taxi", "cafe"));
+    const taxi = await saveDraft(sql, pkg("taxi", 1), groups("taxi", "cafe"));
+    const said: PublishChange[] = [];
+    await publishDrafts(sql, [{ id: "cafe", code: cafe.code }, { id: "taxi", code: taxi.code }], change => {
+      said.push(change);
+    });
+    assert.deepEqual(said, [{
+      scenes: [{ id: "cafe", from: 1, to: 2 }, { id: "taxi", from: null, to: 1 }],
+      groups: { from: groups("cafe"), to: groups("taxi", "cafe") },
+    }]);
+  });
+
+  await t.test("a scene the last push does not list cannot go out unseen", async () => {
+    const { code } = await saveDraft(sql, pkg("new-a", 1), groups("new-a"));
+    await saveDraft(sql, pkg("new-b", 1), groups("new-b"));
+    await assert.rejects(publishDrafts(sql, [{ id: "new-a", code }]),
+      (error: unknown) => hasCode("unlisted")(error) && /new-a/.test((error as Error).message));
+    assert.deepEqual(await ids("published"), []);
+  });
+
+  await t.test("publishing one scene cannot take another off the list", async () => {
+    await release(pkg("new-a", 1));
+    const { code } = await saveDraft(sql, pkg("cafe", 1), groups("cafe"));
+    await assert.rejects(publishDrafts(sql, [{ id: "cafe", code }]),
+      (error: unknown) => hasCode("unlisted")(error) && /new-a/.test((error as Error).message));
+    assert.deepEqual((await catalogFor(sql, "published")).groups, groups("new-a"));
+    assert.deepEqual((await releaseRows(sql)).map(r => [r.sceneId, r.status]), [["cafe", "draft"], ["new-a", "published"]]);
   });
 
   await t.test("one bad entry publishes nothing", async () => {

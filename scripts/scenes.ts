@@ -17,7 +17,7 @@ import postgres from "postgres";
 import { encodePackage, type RawScene } from "../lib/scenes/package";
 import { pushScenes, uploadScenes, type SceneStorage } from "../lib/scenes/push";
 import {
-  bundledImages, catalogFor, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft,
+  bundledImages, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft, type SceneGroup,
 } from "../lib/scenes/releases";
 import { checkSources, readGroups, readScene } from "../lib/scenes/source-dir";
 import { ensurePublicBucket, listPublicObjects, putPublicObject } from "../lib/storage/public-writer";
@@ -73,20 +73,20 @@ async function main() {
           if (!id || !/^[0-9a-f]{8}$/.test(code ?? "")) throw new Error(`${argument}: write it as <id>@<code>, with the code the Debug app shows`);
           return { id, code };
         });
-        const before = await catalogFor(sql, "published");
-        await publishDrafts(sql, wanted);
-        const after = await catalogFor(sql, "published");
-        for (const { id } of wanted) {
-          const was = before.scenes.find(scene => scene.id === id);
-          console.log(`${id}: ${was ? `r${was.revision}` : "new"} → r${after.scenes.find(scene => scene.id === id)!.revision}`);
-        }
-        if (JSON.stringify(before.groups) !== JSON.stringify(after.groups)) {
-          console.log(`groups now: ${after.groups.map(group => `${group.id} (${group.scenes.join(", ")})`).join("; ")}`);
-        }
+        await publishDrafts(sql, wanted, change => {
+          for (const { id, from, to } of change.scenes) console.log(`${id}: ${from === null ? "new" : `r${from}`} → r${to}`);
+          const lines = (groups: SceneGroup[]) => groups.map(group => `${group.id} ${JSON.stringify(group.title)}: ${group.scenes.join(", ")}`);
+          const [from, to] = [lines(change.groups.from), lines(change.groups.to)];
+          if (from.join("\n") === to.join("\n")) return;
+          for (const line of from) if (!to.includes(line)) console.log(`- ${line}`);
+          for (const line of to) console.log(`${from.includes(line) ? " " : "+"} ${line}`);
+        });
+        console.log("published");
         return;
       }
       case "rollback": {
-        const [id] = some("one scene id");
+        if (rest.length !== 1) throw new Error("rollback needs one scene id");
+        const [id] = rest;
         const result = await rollback(sql, id, async pkg => { await uploadScenes(storage, [{ pkg, files: new Map() }]); });
         console.log("withdrawn" in result ? `${id}: taken down` : `${id}: r${result.restoredFrom} is published again as r${result.revision}`);
         return;

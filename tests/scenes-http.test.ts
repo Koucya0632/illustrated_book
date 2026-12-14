@@ -11,7 +11,7 @@ const catalog: SceneCatalog = {
   scenes: [{ id: "cafe", revision: 2, schemaVersion: 3, destination: "japan", package: `${"a".repeat(64)}.json` }],
 };
 
-function handlers(options: { user?: string | null; allowed?: string; fails?: boolean } = {}) {
+function handlers(options: { user?: string | null; allowed?: string; fails?: boolean; now?: () => number } = {}) {
   const asked: SceneChannel[] = [];
   return {
     asked,
@@ -24,6 +24,7 @@ function handlers(options: { user?: string | null; allowed?: string; fails?: boo
       currentUserId: async () => options.user ?? null,
       draftUserIds: () => options.allowed,
       logError: () => {},
+      now: options.now,
     }),
   };
 }
@@ -49,6 +50,25 @@ test("the CDN keeps the catalogue a minute and never serves it stale, so a rollb
     assert.equal(response.headers.get("Cache-Control"), CATALOGUE_CLIENT_CACHE);
     assert.equal(response.headers.get("Vercel-CDN-Cache-Control"), "public, s-maxage=60");
   }
+});
+
+test("a minute of requests asks the database once, and a failure is not remembered", async () => {
+  let now = 0;
+  const options = { now: () => now, fails: true, user: "me", allowed: "me" };
+  const h = handlers(options);
+  assert.equal((await h.published(get("/api/scenes"))).status, 503);
+  options.fails = false;
+  assert.equal((await h.published(get("/api/scenes"))).status, 200);
+  now = 59_000;
+  await h.published(get("/api/scenes"));
+  assert.deepEqual(h.asked, ["published", "published"]);
+  now = 61_000;
+  await h.published(get("/api/scenes"));
+  assert.equal(h.asked.length, 3);
+  // A draft is looked at right after it is pushed.
+  await h.draft(get("/api/scenes/draft"));
+  await h.draft(get("/api/scenes/draft"));
+  assert.equal(h.asked.length, 5);
 });
 
 test("a database failure is a 503 nobody caches", async () => {

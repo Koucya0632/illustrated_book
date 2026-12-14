@@ -1,0 +1,1687 @@
+{
+  "schemaVersion": 3,
+  "id": "konbini-checkout",
+  "revision": 1,
+  "destination": "japan",
+  "audience": {
+    "primary": "travel",
+    "also": []
+  },
+  "access": "free",
+  "title": {
+    "zh-Hant": "便利商店結帳",
+    "zh-Hans": "便利店结账",
+    "en": "Convenience store checkout"
+  },
+  "summary": {
+    "zh-Hant": "結帳時店員會問的六件事",
+    "zh-Hans": "结账时店员会问的六件事",
+    "en": "Six things the clerk asks at checkout"
+  },
+  "questions": [
+    {
+      "id": "konbini-checkout.heat",
+      "kind": "listening",
+      "goal": {
+        "zh-Hant": "聽懂店員問要不要加熱",
+        "zh-Hans": "听懂店员问要不要加热",
+        "en": "Understand when the clerk offers to heat your food"
+      },
+      "phrasings": [
+        {
+          "id": "konbini-checkout.heat.p1",
+          "role": "first",
+          "speaker": "clerk",
+          "text": "温めますか？",
+          "voice": "Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.heat.p1.mp3"
+        },
+        {
+          "id": "konbini-checkout.heat.p2",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "こちら温めますか？",
+          "voice": "Puck",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "konbini-checkout.heat.p2.mp3"
+        },
+        {
+          "id": "konbini-checkout.heat.p3",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "温めはどうされますか？",
+          "voice": "Kore",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.heat.p3.mp3"
+        }
+      ],
+      "choices": [
+        {
+          "id": "a",
+          "text": {
+            "zh-Hant": "要不要幫你加熱",
+            "zh-Hans": "要不要帮你加热",
+            "en": "Do you want it heated"
+          },
+          "correct": true
+        },
+        {
+          "id": "b",
+          "text": {
+            "zh-Hant": "要不要袋子",
+            "zh-Hans": "要不要袋子",
+            "en": "Do you need a bag"
+          },
+          "correct": false
+        },
+        {
+          "id": "c",
+          "text": {
+            "zh-Hant": "要不要附筷子或湯匙",
+            "zh-Hans": "要不要附筷子或勺子",
+            "en": "Do you need chopsticks or a spoon"
+          },
+          "correct": false
+        }
+      ],
+      "response": {
+        "text": "お願いします／そのままで大丈夫です",
+        "audio": "konbini-checkout.heat.response.mp3",
+        "voice": "Orus"
+      },
+      "explanation": {
+        "zh-Hant": "「温める」是加熱。要的話說「お願いします」，不用就說「そのままで大丈夫です」。",
+        "zh-Hans": "「温める」是加热。要的话说「お願いします」，不用就说「そのままで大丈夫です」。",
+        "en": "温める means to heat up. Say お願いします for yes, or そのままで大丈夫です to take it as it is."
+      },
+      "wordIds": [
+        "microwave-station"
+      ]
+    },
+    {
+      "id": "konbini-checkout.bag",
+      "kind": "listening",
+      "goal": {
+        "zh-Hant": "聽懂店員問要不要袋子",
+        "zh-Hans": "听懂店员问要不要袋子",
+        "en": "Understand when the clerk asks if you need a bag"
+      },
+      "phrasings": [
+        {
+          "id": "konbini-checkout.bag.p1",
+          "role": "first",
+          "speaker": "clerk",
+          "text": "袋はご利用ですか？",
+          "voice": "Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.bag.p1.mp3"
+        },
+        {
+          "id": "konbini-checkout.bag.p2",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "レジ袋お付けしますか？",
+          "voice": "Charon",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "konbini-checkout.bag.p2.mp3"
+        },
+        {
+          "id": "konbini-checkout.bag.p3",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "袋はいかがなさいますか？",
+          "voice": "Kore",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.bag.p3.mp3"
+        }
+      ],
+      "choices": [
+        {
+          "id": "a",
+          "text": {
+            "zh-Hant": "要不要袋子",
+            "zh-Hans": "要不要袋子",
+            "en": "Do you need a bag"
+          },
+          "correct": true
+        },
+        {
+          "id": "b",
+          "text": {
+            "zh-Hant": "要不要幫你加熱",
+            "zh-Hans": "要不要帮你加热",
+            "en": "Do you want it heated"
+          },
+          "correct": false
+        },
+        {
+          "id": "c",
+          "text": {
+            "zh-Hant": "有沒有集點卡",
+            "zh-Hans": "有没有积分卡",
+            "en": "Do you have a points card"
+          },
+          "correct": false
+        }
+      ],
+      "response": {
+        "text": "大丈夫です／お願いします",
+        "audio": "konbini-checkout.bag.response.mp3",
+        "voice": "Orus"
+      },
+      "explanation": {
+        "zh-Hant": "「袋」「レジ袋」都是塑膠袋，通常要另外付費。不用說「大丈夫です」，要的話說「お願いします」。",
+        "zh-Hans": "「袋」「レジ袋」都是塑料袋，通常要另外付钱。不用说「大丈夫です」，要的话说「お願いします」。",
+        "en": "袋 and レジ袋 both mean a plastic bag, which usually costs extra. Say 大丈夫です for no, お願いします for yes."
+      },
+      "wordIds": [
+        "plastic-bag"
+      ]
+    },
+    {
+      "id": "konbini-checkout.utensils",
+      "kind": "listening",
+      "goal": {
+        "zh-Hant": "聽懂店員問要不要筷子或湯匙",
+        "zh-Hans": "听懂店员问要不要筷子或勺子",
+        "en": "Understand when the clerk offers chopsticks or a spoon"
+      },
+      "phrasings": [
+        {
+          "id": "konbini-checkout.utensils.p1",
+          "role": "first",
+          "speaker": "clerk",
+          "text": "お箸はお付けしますか？",
+          "voice": "Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.utensils.p1.mp3"
+        },
+        {
+          "id": "konbini-checkout.utensils.p2",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "スプーンお付けしますか？",
+          "voice": "Kore",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.utensils.p2.mp3"
+        },
+        {
+          "id": "konbini-checkout.utensils.p3",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "お箸は何膳お付けしますか？",
+          "voice": "Puck",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "konbini-checkout.utensils.p3.mp3"
+        }
+      ],
+      "choices": [
+        {
+          "id": "a",
+          "text": {
+            "zh-Hant": "要不要附筷子或湯匙",
+            "zh-Hans": "要不要附筷子或勺子",
+            "en": "Do you need chopsticks or a spoon"
+          },
+          "correct": true
+        },
+        {
+          "id": "b",
+          "text": {
+            "zh-Hant": "要不要袋子",
+            "zh-Hans": "要不要袋子",
+            "en": "Do you need a bag"
+          },
+          "correct": false
+        },
+        {
+          "id": "c",
+          "text": {
+            "zh-Hant": "要不要收據",
+            "zh-Hans": "要不要小票",
+            "en": "Do you want a receipt"
+          },
+          "correct": false
+        }
+      ],
+      "response": {
+        "text": "お願いします／大丈夫です",
+        "audio": "konbini-checkout.utensils.response.mp3",
+        "voice": "Orus"
+      },
+      "explanation": {
+        "zh-Hant": "「お箸」是筷子，「スプーン」是湯匙。問「何膳」是問要幾雙，可以回「一膳で」。",
+        "zh-Hans": "「お箸」是筷子，「スプーン」是勺子。问「何膳」是问要几双，可以回「一膳で」。",
+        "en": "お箸 are chopsticks and スプーン is a spoon. 何膳 asks how many pairs. You can answer 一膳で for one pair."
+      },
+      "wordIds": [
+        "disposable-chopsticks-dispenser",
+        "plastic-cutlery-dispenser"
+      ]
+    },
+    {
+      "id": "konbini-checkout.point-card",
+      "kind": "listening",
+      "goal": {
+        "zh-Hant": "聽懂結帳時問有沒有集點卡",
+        "zh-Hans": "听懂结账时问有没有积分卡",
+        "en": "Understand when you are asked for a points card"
+      },
+      "phrasings": [
+        {
+          "id": "konbini-checkout.point-card.p1",
+          "role": "first",
+          "speaker": "clerk",
+          "text": "ポイントカードはお持ちですか？",
+          "voice": "Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.point-card.p1.mp3"
+        },
+        {
+          "id": "konbini-checkout.point-card.p2",
+          "role": "review",
+          "speaker": "register",
+          "text": "ポイントカードをお持ちの方は、画面をタッチしてください。",
+          "voice": "Leda",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "konbini-checkout.point-card.p2.mp3"
+        },
+        {
+          "id": "konbini-checkout.point-card.p3",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "ポイントカードお持ちですか？",
+          "voice": "Charon",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "konbini-checkout.point-card.p3.mp3"
+        }
+      ],
+      "choices": [
+        {
+          "id": "a",
+          "text": {
+            "zh-Hant": "有沒有集點卡",
+            "zh-Hans": "有没有积分卡",
+            "en": "Do you have a points card"
+          },
+          "correct": true
+        },
+        {
+          "id": "b",
+          "text": {
+            "zh-Hant": "要不要收據",
+            "zh-Hans": "要不要小票",
+            "en": "Do you want a receipt"
+          },
+          "correct": false
+        },
+        {
+          "id": "c",
+          "text": {
+            "zh-Hant": "要不要袋子",
+            "zh-Hans": "要不要袋子",
+            "en": "Do you need a bag"
+          },
+          "correct": false
+        }
+      ],
+      "response": {
+        "text": "持っていません／大丈夫です",
+        "audio": "konbini-checkout.point-card.response.mp3",
+        "voice": "Orus"
+      },
+      "explanation": {
+        "zh-Hant": "「ポイントカード」是集點卡，有時是收銀機自動播報。沒有就說「持っていません」或「大丈夫です」。",
+        "zh-Hans": "「ポイントカード」是积分卡，有时是收银机自动播报。没有就说「持っていません」或「大丈夫です」。",
+        "en": "ポイントカード is a points card. Sometimes the register announces it by itself. Say 持っていません or 大丈夫です if you have none."
+      },
+      "wordIds": [
+        "point-card"
+      ]
+    },
+    {
+      "id": "konbini-checkout.age-check",
+      "kind": "screen",
+      "goal": {
+        "zh-Hant": "買酒時螢幕問你是否已滿 20 歲。按對的按鈕",
+        "zh-Hans": "买酒时屏幕问你是否已满 20 岁。按对的按钮",
+        "en": "Buying alcohol, the screen asks if you are 20 or older. Tap the right button"
+      },
+      "phrasings": [
+        {
+          "id": "konbini-checkout.age-check.p1",
+          "role": "first",
+          "speaker": "screen",
+          "text": null,
+          "voice": null,
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "20歳以上ですか？",
+            "detail": "お酒・たばこは20歳以上の方のみご購入いただけます",
+            "buttons": [
+              {
+                "choiceId": "yes",
+                "text": "はい"
+              },
+              {
+                "choiceId": "no",
+                "text": "いいえ"
+              },
+              {
+                "choiceId": "back",
+                "text": "戻る"
+              }
+            ]
+          },
+          "audio": null
+        },
+        {
+          "id": "konbini-checkout.age-check.p2",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "画面のタッチをお願いします",
+          "voice": "Kore",
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "20歳以上ですか？",
+            "detail": "お酒・たばこは20歳以上の方のみご購入いただけます",
+            "buttons": [
+              {
+                "choiceId": "yes",
+                "text": "はい"
+              },
+              {
+                "choiceId": "no",
+                "text": "いいえ"
+              },
+              {
+                "choiceId": "back",
+                "text": "戻る"
+              }
+            ]
+          },
+          "audio": "konbini-checkout.age-check.p2.mp3"
+        },
+        {
+          "id": "konbini-checkout.age-check.p3",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "年齢確認のため、画面のタッチをお願いします",
+          "voice": "Charon",
+          "speed": "fast",
+          "ambience": true,
+          "screen": {
+            "heading": "20歳以上ですか？",
+            "detail": "お酒・たばこは20歳以上の方のみご購入いただけます",
+            "buttons": [
+              {
+                "choiceId": "yes",
+                "text": "はい"
+              },
+              {
+                "choiceId": "no",
+                "text": "いいえ"
+              },
+              {
+                "choiceId": "back",
+                "text": "戻る"
+              }
+            ]
+          },
+          "audio": "konbini-checkout.age-check.p3.mp3"
+        }
+      ],
+      "choices": [
+        {
+          "id": "yes",
+          "text": {
+            "zh-Hant": "是，已滿 20 歲",
+            "zh-Hans": "是，已满 20 岁",
+            "en": "Yes, I am 20 or older"
+          },
+          "correct": true
+        },
+        {
+          "id": "no",
+          "text": {
+            "zh-Hant": "否",
+            "zh-Hans": "否",
+            "en": "No"
+          },
+          "correct": false
+        },
+        {
+          "id": "back",
+          "text": {
+            "zh-Hant": "返回",
+            "zh-Hans": "返回",
+            "en": "Back"
+          },
+          "correct": false
+        }
+      ],
+      "response": {
+        "text": "はい",
+        "audio": null,
+        "voice": null
+      },
+      "explanation": {
+        "zh-Hant": "在日本買酒、買菸要滿 20 歲。收銀台的螢幕會要你自己按「はい」確認。",
+        "zh-Hans": "在日本买酒、买烟要满 20 岁。收银台的屏幕会让你自己按「はい」确认。",
+        "en": "In Japan you must be 20 to buy alcohol or tobacco. The register screen asks you to confirm by tapping はい."
+      },
+      "wordIds": []
+    },
+    {
+      "id": "konbini-checkout.payment",
+      "kind": "screen",
+      "goal": {
+        "zh-Hant": "你想刷信用卡。在付款畫面上按對的按鈕",
+        "zh-Hans": "你想刷信用卡。在付款画面上按对的按钮",
+        "en": "You want to pay by credit card. Tap the right button on the payment screen"
+      },
+      "phrasings": [
+        {
+          "id": "konbini-checkout.payment.p1",
+          "role": "first",
+          "speaker": "clerk",
+          "text": "お支払いは画面でお願いします",
+          "voice": "Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "お支払い方法を選択してください",
+            "detail": "合計 ¥1,280",
+            "buttons": [
+              {
+                "choiceId": "cash",
+                "text": "現金"
+              },
+              {
+                "choiceId": "credit",
+                "text": "クレジット"
+              },
+              {
+                "choiceId": "emoney",
+                "text": "電子マネー"
+              },
+              {
+                "choiceId": "qr",
+                "text": "コード決済"
+              }
+            ]
+          },
+          "audio": "konbini-checkout.payment.p1.mp3"
+        },
+        {
+          "id": "konbini-checkout.payment.p2",
+          "role": "review",
+          "speaker": "screen",
+          "text": null,
+          "voice": null,
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "お支払い方法",
+            "detail": "合計 ¥1,280",
+            "buttons": [
+              {
+                "choiceId": "qr",
+                "text": "QR・バーコード"
+              },
+              {
+                "choiceId": "emoney",
+                "text": "交通系IC・電子マネー"
+              },
+              {
+                "choiceId": "credit",
+                "text": "クレジットカード"
+              },
+              {
+                "choiceId": "cash",
+                "text": "現金"
+              }
+            ]
+          },
+          "audio": null
+        },
+        {
+          "id": "konbini-checkout.payment.p3",
+          "role": "review",
+          "speaker": "clerk",
+          "text": "お支払い方法はどうなさいますか？",
+          "voice": "Puck",
+          "speed": "fast",
+          "ambience": true,
+          "screen": {
+            "heading": "お支払い方法を選択してください",
+            "detail": "合計 ¥1,280",
+            "buttons": [
+              {
+                "choiceId": "cash",
+                "text": "現金"
+              },
+              {
+                "choiceId": "credit",
+                "text": "クレジット"
+              },
+              {
+                "choiceId": "emoney",
+                "text": "電子マネー"
+              },
+              {
+                "choiceId": "qr",
+                "text": "コード決済"
+              }
+            ]
+          },
+          "audio": "konbini-checkout.payment.p3.mp3"
+        }
+      ],
+      "choices": [
+        {
+          "id": "cash",
+          "text": {
+            "zh-Hant": "現金",
+            "zh-Hans": "现金",
+            "en": "Cash"
+          },
+          "correct": false
+        },
+        {
+          "id": "credit",
+          "text": {
+            "zh-Hant": "信用卡",
+            "zh-Hans": "信用卡",
+            "en": "Credit card"
+          },
+          "correct": true
+        },
+        {
+          "id": "emoney",
+          "text": {
+            "zh-Hant": "電子錢包（交通卡等）",
+            "zh-Hans": "电子钱包（交通卡等）",
+            "en": "E-money, such as a transit card"
+          },
+          "correct": false
+        },
+        {
+          "id": "qr",
+          "text": {
+            "zh-Hant": "條碼支付",
+            "zh-Hans": "二维码支付",
+            "en": "QR code payment"
+          },
+          "correct": false
+        }
+      ],
+      "response": {
+        "text": "カードで",
+        "audio": "konbini-checkout.payment.response.mp3",
+        "voice": "Orus"
+      },
+      "explanation": {
+        "zh-Hant": "在畫面上選擇信用卡或現金。選信用卡後，依提示感應卡片；選現金後，投入足額金額，再取回找零和收據。",
+        "zh-Hans": "在屏幕上选择信用卡或现金。选信用卡后，按提示感应卡片；选现金后，投入足额金额，再取回找零和收据。",
+        "en": "Choose credit card or cash on the screen. With a card, tap it when the screen asks. With cash, put in enough, then take your change and receipt."
+      },
+      "wordIds": [
+        "cash-register",
+        "self-checkout-machine"
+      ]
+    }
+  ],
+  "stage": {
+    "routes": [
+      {
+        "id": "bento",
+        "title": {
+          "zh-Hant": "只買便當",
+          "zh-Hans": "只买便当",
+          "en": "Just a bento"
+        },
+        "intent": {
+          "zh-Hant": "你拿了一個便當當午餐，想請店員加熱。手上有信用卡，沒有集點卡。",
+          "zh-Hans": "你拿了一个便当当午饭，想请店员加热。手上有信用卡，没有积分卡。",
+          "en": "You picked up a bento for lunch and want it heated. You have a credit card and no point card."
+        },
+        "enter": {
+          "zh-Hant": "走到收銀台",
+          "zh-Hans": "走到收银台",
+          "en": "Walk up to the register"
+        },
+        "questions": [
+          "konbini-checkout.heat",
+          "konbini-checkout.bag",
+          "konbini-checkout.utensils",
+          "konbini-checkout.point-card",
+          "konbini-checkout.payment"
+        ]
+      },
+      {
+        "id": "alcohol",
+        "optional": true,
+        "title": {
+          "zh-Hant": "便當加一罐啤酒",
+          "zh-Hans": "便当加一罐啤酒",
+          "en": "A bento and a can of beer"
+        },
+        "intent": {
+          "zh-Hant": "你拿了一個便當和一罐啤酒，想請店員加熱便當。你已經 25 歲，手上有信用卡，沒有集點卡。",
+          "zh-Hans": "你拿了一个便当和一罐啤酒，想请店员加热便当。你已经 25 岁，手上有信用卡，没有积分卡。",
+          "en": "You picked up a bento and a can of beer, and want the bento heated. You are 25, with a credit card and no point card."
+        },
+        "enter": {
+          "zh-Hant": "走到收銀台",
+          "zh-Hans": "走到收银台",
+          "en": "Walk up to the register"
+        },
+        "questions": [
+          "konbini-checkout.heat",
+          "konbini-checkout.bag",
+          "konbini-checkout.point-card",
+          "konbini-checkout.age-check",
+          "konbini-checkout.payment"
+        ]
+      }
+    ],
+    "steps": {
+      "konbini-checkout.heat": {
+        "background": "bg-konbini-register",
+        "props": [
+          "prop-bento"
+        ],
+        "replies": [
+          {
+            "id": "heat",
+            "text": "お願いします",
+            "meaning": {
+              "zh-Hant": "麻煩了（要加熱）",
+              "zh-Hans": "麻烦了（要加热）",
+              "en": "Yes, please (heat it)"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員把便當拿去微波爐加熱。",
+              "zh-Hans": "店员把便当拿去微波炉加热。",
+              "en": "The clerk takes the bento to the microwave."
+            }
+          },
+          {
+            "id": "no-heat",
+            "text": "そのままで大丈夫です",
+            "meaning": {
+              "zh-Hant": "這樣就好（不用加熱）",
+              "zh-Hans": "这样就好（不用加热）",
+              "en": "It's fine as it is"
+            },
+            "fits": false,
+            "result": {
+              "zh-Hant": "店員沒有加熱，便當是冷的。你原本想吃熱的。",
+              "zh-Hans": "店员没有加热，便当是凉的。你本来想吃热的。",
+              "en": "The clerk leaves it cold. You wanted it hot."
+            }
+          },
+          {
+            "id": "no-bag",
+            "text": "袋はいりません",
+            "meaning": {
+              "zh-Hant": "不用袋子",
+              "zh-Hans": "不用袋子",
+              "en": "I don't need a bag"
+            },
+            "fits": false,
+            "result": {
+              "zh-Hant": "店員還在等你回答要不要加熱。",
+              "zh-Hans": "店员还在等你回答要不要加热。",
+              "en": "The clerk is still waiting to hear about heating."
+            }
+          }
+        ]
+      },
+      "konbini-checkout.bag": {
+        "background": "bg-konbini-register",
+        "props": [
+          "prop-bento"
+        ],
+        "replies": [
+          {
+            "id": "bag",
+            "text": "お願いします",
+            "meaning": {
+              "zh-Hant": "麻煩了（要袋子）",
+              "zh-Hans": "麻烦了（要袋子）",
+              "en": "Yes, please (a bag)"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員把便當放進袋子。",
+              "zh-Hans": "店员把便当放进袋子。",
+              "en": "The clerk puts the bento in a bag."
+            },
+            "show": [
+              "prop-bag"
+            ]
+          },
+          {
+            "id": "no-bag",
+            "text": "大丈夫です",
+            "meaning": {
+              "zh-Hant": "不用了",
+              "zh-Hans": "不用了",
+              "en": "No, thanks"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員把便當直接交給你。",
+              "zh-Hans": "店员把便当直接交给你。",
+              "en": "The clerk hands you the bento as it is."
+            }
+          },
+          {
+            "id": "heat",
+            "text": "温めてください",
+            "meaning": {
+              "zh-Hant": "請幫我加熱",
+              "zh-Hans": "请帮我加热",
+              "en": "Please heat it"
+            },
+            "fits": false,
+            "result": {
+              "zh-Hant": "便當已經熱好了，店員在問袋子。",
+              "zh-Hans": "便当已经热好了，店员在问袋子。",
+              "en": "The bento is already heated. The clerk is asking about a bag."
+            }
+          }
+        ]
+      },
+      "konbini-checkout.utensils": {
+        "background": "bg-konbini-register",
+        "props": [
+          "prop-bento"
+        ],
+        "replies": [
+          {
+            "id": "yes",
+            "text": "お願いします",
+            "meaning": {
+              "zh-Hant": "麻煩了（要筷子）",
+              "zh-Hans": "麻烦了（要筷子）",
+              "en": "Yes, please (chopsticks)"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員放了一雙筷子在便當上。",
+              "zh-Hans": "店员放了一双筷子在便当上。",
+              "en": "The clerk puts a pair of chopsticks on the bento."
+            },
+            "show": [
+              "prop-utensils"
+            ]
+          },
+          {
+            "id": "no",
+            "text": "大丈夫です",
+            "meaning": {
+              "zh-Hant": "不用了",
+              "zh-Hans": "不用了",
+              "en": "No, thanks"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員沒有放餐具。",
+              "zh-Hans": "店员没有放餐具。",
+              "en": "The clerk adds no utensils."
+            }
+          },
+          {
+            "id": "card",
+            "text": "カードで",
+            "meaning": {
+              "zh-Hant": "刷卡",
+              "zh-Hans": "刷卡",
+              "en": "By card"
+            },
+            "fits": false,
+            "result": {
+              "zh-Hant": "還沒到付款，店員在問要不要筷子。",
+              "zh-Hans": "还没到付款，店员在问要不要筷子。",
+              "en": "It's not time to pay yet. The clerk is asking about chopsticks."
+            }
+          }
+        ]
+      },
+      "konbini-checkout.point-card": {
+        "background": "bg-konbini-register",
+        "props": [
+          "prop-bento"
+        ],
+        "replies": [
+          {
+            "id": "none",
+            "text": "持っていません",
+            "meaning": {
+              "zh-Hant": "沒有",
+              "zh-Hans": "没有",
+              "en": "I don't have one"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員點點頭，開始結帳。",
+              "zh-Hans": "店员点点头，开始结账。",
+              "en": "The clerk nods and rings you up."
+            }
+          },
+          {
+            "id": "fine",
+            "text": "大丈夫です",
+            "meaning": {
+              "zh-Hant": "不用了",
+              "zh-Hans": "不用了",
+              "en": "No, thanks"
+            },
+            "fits": true,
+            "result": {
+              "zh-Hant": "店員點點頭，開始結帳。",
+              "zh-Hans": "店员点点头，开始结账。",
+              "en": "The clerk nods and rings you up."
+            }
+          },
+          {
+            "id": "yes",
+            "text": "お願いします",
+            "meaning": {
+              "zh-Hant": "麻煩了",
+              "zh-Hans": "麻烦了",
+              "en": "Yes, please"
+            },
+            "fits": false,
+            "result": {
+              "zh-Hant": "店員等著你拿出集點卡，可是你沒有。",
+              "zh-Hans": "店员等着你拿出积分卡，可是你没有。",
+              "en": "The clerk waits for your point card, but you don't have one."
+            }
+          }
+        ]
+      },
+      "konbini-checkout.payment": {
+        "background": "bg-konbini-register",
+        "props": [
+          "prop-bento",
+          "prop-credit-card"
+        ],
+        "note": {
+          "zh-Hant": "收銀台前的顧客端螢幕亮了。",
+          "zh-Hans": "收银台前的顾客端屏幕亮了。",
+          "en": "The customer screen on the counter lights up."
+        },
+        "machine": {
+          "kind": "payment",
+          "total": 598,
+          "item": "弁当",
+          "expect": "card"
+        }
+      },
+      "konbini-checkout.age-check": {
+        "background": "bg-konbini-register",
+        "props": [
+          "prop-bento"
+        ],
+        "note": {
+          "zh-Hant": "籃子裡有一罐啤酒，收銀機要你確認年齡。你已經 25 歲。",
+          "zh-Hans": "篮子里有一罐啤酒，收银机要你确认年龄。你已经 25 岁。",
+          "en": "There's a can of beer in your basket, so the register asks your age. You are 25."
+        },
+        "machine": {
+          "kind": "age-confirm",
+          "expect": "yes"
+        }
+      }
+    }
+  },
+  "gloss": {
+    "温めますか？": [
+      {
+        "t": "温めます",
+        "r": "あたためます",
+        "m": {
+          "zh-Hant": "加熱（温める）",
+          "zh-Hans": "加热（温める）",
+          "en": "heat up (温める)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "こちら温めますか？": [
+      {
+        "t": "こちら",
+        "m": {
+          "zh-Hant": "這個（指東西）",
+          "zh-Hans": "这个（指东西）",
+          "en": "this (polite)"
+        }
+      },
+      {
+        "t": "温めます",
+        "r": "あたためます",
+        "m": {
+          "zh-Hant": "加熱（温める）",
+          "zh-Hans": "加热（温める）",
+          "en": "heat up (温める)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "温めはどうされますか？": [
+      {
+        "t": "温め",
+        "r": "あたため",
+        "m": {
+          "zh-Hant": "加熱",
+          "zh-Hans": "加热",
+          "en": "heating"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "どうされます",
+        "m": {
+          "zh-Hant": "要怎麼做（敬語）",
+          "zh-Hans": "要怎么做（敬语）",
+          "en": "what would you like to do (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "お願いします／そのままで大丈夫です": [
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      },
+      {
+        "t": "／"
+      },
+      {
+        "t": "そのままで",
+        "m": {
+          "zh-Hant": "就這樣（不用處理）",
+          "zh-Hans": "就这样（不用处理）",
+          "en": "as it is"
+        }
+      },
+      {
+        "t": "大丈夫です",
+        "r": "だいじょうぶです",
+        "m": {
+          "zh-Hant": "沒關係、不用了",
+          "zh-Hans": "没关系、不用了",
+          "en": "it's fine / no thanks"
+        }
+      }
+    ],
+    "袋はご利用ですか？": [
+      {
+        "t": "袋",
+        "r": "ふくろ",
+        "m": {
+          "zh-Hant": "袋子",
+          "zh-Hans": "袋子",
+          "en": "bag"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "ご利用です",
+        "r": "ごりようです",
+        "m": {
+          "zh-Hant": "要使用（敬語）",
+          "zh-Hans": "要使用（敬语）",
+          "en": "will you use (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "レジ袋お付けしますか？": [
+      {
+        "t": "レジ袋",
+        "r": "レジぶくろ",
+        "m": {
+          "zh-Hant": "結帳用的塑膠袋",
+          "zh-Hans": "结账用的塑料袋",
+          "en": "checkout bag"
+        }
+      },
+      {
+        "t": "お付けします",
+        "r": "おつけします",
+        "m": {
+          "zh-Hant": "幫您附上（敬語）",
+          "zh-Hans": "帮您附上（敬语）",
+          "en": "shall I add (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "袋はいかがなさいますか？": [
+      {
+        "t": "袋",
+        "r": "ふくろ",
+        "m": {
+          "zh-Hant": "袋子",
+          "zh-Hans": "袋子",
+          "en": "bag"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "いかがなさいます",
+        "m": {
+          "zh-Hant": "要怎麼處理（敬語）",
+          "zh-Hans": "要怎么处理（敬语）",
+          "en": "how would you like it (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "大丈夫です／お願いします": [
+      {
+        "t": "大丈夫です",
+        "r": "だいじょうぶです",
+        "m": {
+          "zh-Hant": "沒關係、不用了",
+          "zh-Hans": "没关系、不用了",
+          "en": "it's fine / no thanks"
+        }
+      },
+      {
+        "t": "／"
+      },
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      }
+    ],
+    "お箸はお付けしますか？": [
+      {
+        "t": "お箸",
+        "r": "おはし",
+        "m": {
+          "zh-Hant": "筷子",
+          "zh-Hans": "筷子",
+          "en": "chopsticks"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "お付けします",
+        "r": "おつけします",
+        "m": {
+          "zh-Hant": "幫您附上（敬語）",
+          "zh-Hans": "帮您附上（敬语）",
+          "en": "shall I add (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "スプーンお付けしますか？": [
+      {
+        "t": "スプーン",
+        "m": {
+          "zh-Hant": "湯匙",
+          "zh-Hans": "勺子",
+          "en": "spoon"
+        }
+      },
+      {
+        "t": "お付けします",
+        "r": "おつけします",
+        "m": {
+          "zh-Hant": "幫您附上（敬語）",
+          "zh-Hans": "帮您附上（敬语）",
+          "en": "shall I add (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "お箸は何膳お付けしますか？": [
+      {
+        "t": "お箸",
+        "r": "おはし",
+        "m": {
+          "zh-Hant": "筷子",
+          "zh-Hans": "筷子",
+          "en": "chopsticks"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "何膳",
+        "r": "なんぜん",
+        "m": {
+          "zh-Hant": "幾雙（筷子）",
+          "zh-Hans": "几双（筷子）",
+          "en": "how many pairs (of chopsticks)"
+        }
+      },
+      {
+        "t": "お付けします",
+        "r": "おつけします",
+        "m": {
+          "zh-Hant": "幫您附上（敬語）",
+          "zh-Hans": "帮您附上（敬语）",
+          "en": "shall I add (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "お願いします／大丈夫です": [
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      },
+      {
+        "t": "／"
+      },
+      {
+        "t": "大丈夫です",
+        "r": "だいじょうぶです",
+        "m": {
+          "zh-Hant": "沒關係、不用了",
+          "zh-Hans": "没关系、不用了",
+          "en": "it's fine / no thanks"
+        }
+      }
+    ],
+    "ポイントカードはお持ちですか？": [
+      {
+        "t": "ポイントカード",
+        "m": {
+          "zh-Hant": "集點卡",
+          "zh-Hans": "积分卡",
+          "en": "points card"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "お持ちです",
+        "r": "おもちです",
+        "m": {
+          "zh-Hant": "有帶（敬語）",
+          "zh-Hans": "有带（敬语）",
+          "en": "do you have (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "ポイントカードをお持ちの方は、画面をタッチしてください。": [
+      {
+        "t": "ポイントカード",
+        "m": {
+          "zh-Hant": "集點卡",
+          "zh-Hans": "积分卡",
+          "en": "points card"
+        }
+      },
+      {
+        "t": "を"
+      },
+      {
+        "t": "お持ちの方",
+        "r": "おもちのかた",
+        "m": {
+          "zh-Hant": "有帶的人（敬語）",
+          "zh-Hans": "有带的人（敬语）",
+          "en": "those who have one (polite)"
+        }
+      },
+      {
+        "t": "は、"
+      },
+      {
+        "t": "画面",
+        "r": "がめん",
+        "m": {
+          "zh-Hant": "畫面、螢幕",
+          "zh-Hans": "画面、屏幕",
+          "en": "screen"
+        }
+      },
+      {
+        "t": "を"
+      },
+      {
+        "t": "タッチしてください",
+        "m": {
+          "zh-Hant": "請觸碰",
+          "zh-Hans": "请点触",
+          "en": "please touch"
+        }
+      },
+      {
+        "t": "。"
+      }
+    ],
+    "ポイントカードお持ちですか？": [
+      {
+        "t": "ポイントカード",
+        "m": {
+          "zh-Hant": "集點卡",
+          "zh-Hans": "积分卡",
+          "en": "points card"
+        }
+      },
+      {
+        "t": "お持ちです",
+        "r": "おもちです",
+        "m": {
+          "zh-Hant": "有帶（敬語）",
+          "zh-Hans": "有带（敬语）",
+          "en": "do you have (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "持っていません／大丈夫です": [
+      {
+        "t": "持っていません",
+        "r": "もっていません",
+        "m": {
+          "zh-Hant": "沒有（持つ：持有）",
+          "zh-Hans": "没有（持つ：持有）",
+          "en": "I don't have one"
+        }
+      },
+      {
+        "t": "／"
+      },
+      {
+        "t": "大丈夫です",
+        "r": "だいじょうぶです",
+        "m": {
+          "zh-Hant": "沒關係、不用了",
+          "zh-Hans": "没关系、不用了",
+          "en": "it's fine / no thanks"
+        }
+      }
+    ],
+    "画面のタッチをお願いします": [
+      {
+        "t": "画面",
+        "r": "がめん",
+        "m": {
+          "zh-Hant": "畫面、螢幕",
+          "zh-Hans": "画面、屏幕",
+          "en": "screen"
+        }
+      },
+      {
+        "t": "の"
+      },
+      {
+        "t": "タッチ",
+        "m": {
+          "zh-Hant": "觸碰",
+          "zh-Hans": "点触",
+          "en": "touch"
+        }
+      },
+      {
+        "t": "を"
+      },
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      }
+    ],
+    "年齢確認のため、画面のタッチをお願いします": [
+      {
+        "t": "年齢確認",
+        "r": "ねんれいかくにん",
+        "m": {
+          "zh-Hant": "年齡確認",
+          "zh-Hans": "年龄确认",
+          "en": "age check"
+        }
+      },
+      {
+        "t": "のため",
+        "m": {
+          "zh-Hant": "為了……",
+          "zh-Hans": "为了……",
+          "en": "for, because of"
+        }
+      },
+      {
+        "t": "、"
+      },
+      {
+        "t": "画面",
+        "r": "がめん",
+        "m": {
+          "zh-Hant": "畫面、螢幕",
+          "zh-Hans": "画面、屏幕",
+          "en": "screen"
+        }
+      },
+      {
+        "t": "の"
+      },
+      {
+        "t": "タッチ",
+        "m": {
+          "zh-Hant": "觸碰",
+          "zh-Hans": "点触",
+          "en": "touch"
+        }
+      },
+      {
+        "t": "を"
+      },
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      }
+    ],
+    "はい": [
+      {
+        "t": "はい",
+        "m": {
+          "zh-Hant": "是、好",
+          "zh-Hans": "是、好",
+          "en": "yes"
+        }
+      }
+    ],
+    "お支払いは画面でお願いします": [
+      {
+        "t": "お支払い",
+        "r": "おしはらい",
+        "m": {
+          "zh-Hant": "付款（敬語）",
+          "zh-Hans": "付款（敬语）",
+          "en": "payment (polite)"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "画面",
+        "r": "がめん",
+        "m": {
+          "zh-Hant": "畫面、螢幕",
+          "zh-Hans": "画面、屏幕",
+          "en": "screen"
+        }
+      },
+      {
+        "t": "で",
+        "m": {
+          "zh-Hant": "用……、在……",
+          "zh-Hans": "用……、在……",
+          "en": "with, by, on"
+        }
+      },
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      }
+    ],
+    "お支払い方法はどうなさいますか？": [
+      {
+        "t": "お支払い方法",
+        "r": "おしはらいほうほう",
+        "m": {
+          "zh-Hant": "付款方式",
+          "zh-Hans": "付款方式",
+          "en": "payment method"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "どうなさいます",
+        "m": {
+          "zh-Hant": "要怎麼做（敬語）",
+          "zh-Hans": "要怎么做（敬语）",
+          "en": "what would you like to do (polite)"
+        }
+      },
+      {
+        "t": "か"
+      },
+      {
+        "t": "？"
+      }
+    ],
+    "カードで": [
+      {
+        "t": "カード",
+        "m": {
+          "zh-Hant": "卡（信用卡）",
+          "zh-Hans": "卡（信用卡）",
+          "en": "card"
+        }
+      },
+      {
+        "t": "で",
+        "m": {
+          "zh-Hant": "用……、在……",
+          "zh-Hans": "用……、在……",
+          "en": "with, by, on"
+        }
+      }
+    ],
+    "お願いします": [
+      {
+        "t": "お願いします",
+        "r": "おねがいします",
+        "m": {
+          "zh-Hant": "麻煩了、拜託",
+          "zh-Hans": "麻烦了、拜托",
+          "en": "please"
+        }
+      }
+    ],
+    "そのままで大丈夫です": [
+      {
+        "t": "そのままで",
+        "m": {
+          "zh-Hant": "就這樣（不用處理）",
+          "zh-Hans": "就这样（不用处理）",
+          "en": "as it is"
+        }
+      },
+      {
+        "t": "大丈夫です",
+        "r": "だいじょうぶです",
+        "m": {
+          "zh-Hant": "沒關係、不用了",
+          "zh-Hans": "没关系、不用了",
+          "en": "it's fine / no thanks"
+        }
+      }
+    ],
+    "袋はいりません": [
+      {
+        "t": "袋",
+        "r": "ふくろ",
+        "m": {
+          "zh-Hant": "袋子",
+          "zh-Hans": "袋子",
+          "en": "bag"
+        }
+      },
+      {
+        "t": "は"
+      },
+      {
+        "t": "いりません",
+        "m": {
+          "zh-Hant": "不需要",
+          "zh-Hans": "不需要",
+          "en": "I don't need it"
+        }
+      }
+    ],
+    "大丈夫です": [
+      {
+        "t": "大丈夫です",
+        "r": "だいじょうぶです",
+        "m": {
+          "zh-Hant": "沒關係、不用了",
+          "zh-Hans": "没关系、不用了",
+          "en": "it's fine / no thanks"
+        }
+      }
+    ],
+    "温めてください": [
+      {
+        "t": "温めてください",
+        "r": "あたためてください",
+        "m": {
+          "zh-Hant": "請幫我加熱",
+          "zh-Hans": "请帮我加热",
+          "en": "please heat it up"
+        }
+      }
+    ],
+    "持っていません": [
+      {
+        "t": "持っていません",
+        "r": "もっていません",
+        "m": {
+          "zh-Hant": "沒有（持つ：持有）",
+          "zh-Hans": "没有（持つ：持有）",
+          "en": "I don't have one"
+        }
+      }
+    ]
+  }
+}

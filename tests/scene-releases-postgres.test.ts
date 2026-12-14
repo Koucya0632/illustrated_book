@@ -3,7 +3,7 @@ import test from "node:test";
 import postgres from "postgres";
 import type { RawScene, ScenePackage } from "../lib/scenes/package";
 import {
-  SceneReleaseError, catalogFor, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft,
+  SceneReleaseError, bundledImages, catalogFor, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft,
   type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
@@ -189,5 +189,19 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.equal(draft.scenes[0].package.slice(0, 8), code);
     assert.deepEqual(draft.groups, groups("cafe", "unlisted"));
     assert.deepEqual((await catalogFor(sql, "published")).scenes.map(s => [s.id, s.revision]), [["cafe", 1]]);
+    // A push that brings no groups keeps the ones there are.
+    await saveDraft(sql, pkg("another", 1), null);
+    assert.deepEqual((await catalogFor(sql, "draft")).groups, groups("cafe", "another", "unlisted"));
+  });
+
+  await t.test("the pictures the apps were built with are those of the bundled scenes only", async () => {
+    const image = (name: string, digit: string) => ({ name, file: `${digit.repeat(64)}.jpg`, bytes: 1 });
+    const cafe = pkg("cafe", 1);
+    cafe.media.push(image("bg-cafe", "b"));
+    await importBundled(sql, [cafe], groups("cafe"));
+    const revised = pkg("cafe", 2);
+    revised.media.push(image("bg-cafe-night", "c"));
+    await release(revised);
+    assert.deepEqual([...await bundledImages(sql)], [["bg-cafe", `${"b".repeat(64)}.jpg`]]);
   });
 });

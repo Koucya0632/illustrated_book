@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 99,
+  "id": "test-unsupported",
+  "revision": 1,
+  "destination": "japan",
+  "audience": { "primary": "travel" },
+  "access": "free",
+  "title": { "zh-Hant": "測試：App 不支援的場面", "zh-Hans": "测试：App 不支持的场景", "en": "Test: a scene no app can play" },
+  "summary": { "zh-Hant": "看得到這個場面就是壞了。", "zh-Hans": "看得到这个场景就是坏了。", "en": "If you can see this, something is broken." },
+  "questions": [
+    {
+      "id": "test-unsupported.q1",
+      "kind": "future",
+      "goal": { "zh-Hant": "還沒有的題型", "zh-Hans": "还没有的题型", "en": "A kind of question that does not exist yet" },
+      "phrasings": [],
+      "wordIds": ["microwave-station"]
+    }
+  ]
+}

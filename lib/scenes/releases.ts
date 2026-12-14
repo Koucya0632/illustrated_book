@@ -79,7 +79,8 @@ export async function nextRevision(sql: Reader, sceneId: string): Promise<number
   return (row.last ?? 0) + 1;
 }
 
-export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[]): Promise<{ code: string }> {
+/** `groups` null leaves the draft channel's groups as they are. */
+export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[] | null): Promise<{ code: string }> {
   const { id, revision } = pkg.scene;
   return await change(sql, async tx => {
     const next = await nextRevision(tx, id);
@@ -88,7 +89,7 @@ export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[
     }
     await tx`DELETE FROM scene_releases WHERE scene_id = ${id} AND status = 'draft'`;
     const file = await insertRelease(tx, pkg, { status: "draft" });
-    await writeGroups(tx, "draft", groups);
+    if (groups) await writeGroups(tx, "draft", groups);
     return { code: shortCode(file) };
   });
 }
@@ -183,6 +184,15 @@ export async function catalogFor(sql: Reader, channel: SceneChannel): Promise<Sc
   const listed = new Set(groups.flatMap(group => group.scenes));
   if (channel === "draft") groups.at(-1)?.scenes.push(...scenes.filter(scene => scene.draft && !listed.has(scene.id)).map(scene => scene.id));
   return { groups: groups.filter(group => group.scenes.length), scenes };
+}
+
+/** Pictures the apps were built with, name → file. */
+export async function bundledImages(sql: Reader): Promise<Map<string, string>> {
+  const rows = await sql<{ name: string; file: string }[]>`
+    SELECT DISTINCT media ->> 'name' AS name, media ->> 'file' AS file
+    FROM scene_releases, jsonb_array_elements(package -> 'media') AS media
+    WHERE bundled AND media ->> 'file' NOT LIKE '%.mp3'`;
+  return new Map(rows.map(row => [row.name, row.file]));
 }
 
 export async function releaseRows(sql: Reader): Promise<{ sceneId: string; revision: number; status: string; code: string }[]> {

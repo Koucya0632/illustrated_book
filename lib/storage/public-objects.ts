@@ -21,6 +21,7 @@ export const PUBLIC_BUCKETS = [
   "word-audio",
   "atlas-public-images",
   "user-avatars",
+  "scene-media",
 ] as const;
 
 export type PublicBucket = (typeof PUBLIC_BUCKETS)[number];

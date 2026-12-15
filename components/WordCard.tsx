@@ -11,7 +11,7 @@ import { useSettings } from "./SettingsProvider";
 // / relations are intentionally NOT shown here — they live on the per-word
 // page and are server-fetched there. The whole point of the CardWord shape
 // is to avoid shipping those heavy fields to clients that don't need them.
-export default function WordCard({ word }: { word: CardWord }) {
+export default function WordCard({ word, imageFit = "cover" }: { word: CardWord; imageFit?: "cover" | "contain" }) {
   const { showZh } = useSettings();
 
   return (
@@ -22,7 +22,7 @@ export default function WordCard({ word }: { word: CardWord }) {
         <div className="absolute right-1 top-1 z-10">
           <FavoriteButton id={word.id} size="sm" />
         </div>
-        <WordTile imageUrl={word.imageUrl} word={word.word} height={120} />
+        <WordTile imageUrl={word.imageUrl} word={word.word} height={120} fit={imageFit} />
       </Link>
 
       <div className="mt-2.5 flex flex-1 flex-col">

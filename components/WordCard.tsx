@@ -28,7 +28,7 @@ export default function WordCard({ word }: { word: CardWord }) {
       <div className="mt-2.5 flex flex-1 flex-col">
         <div className="flex items-start justify-between gap-2">
           <Link href={`/word/${word.id}`} prefetch={false} className="min-w-0">
-            <h3 className="truncate text-[15px] font-extrabold tracking-tight text-tuji-ink">{word.word}</h3>
+            <h3 className="break-words text-[15px] font-extrabold tracking-tight text-tuji-ink">{word.word}</h3>
             {word.reading && (
               <p className="truncate text-xs font-semibold text-tuji-ink3">{word.reading}</p>
             )}

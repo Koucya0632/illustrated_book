@@ -1,3 +1,4 @@
+import { ishigakiImageFit } from "@/lib/travel/japan/ishigaki-image-fit";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -85,7 +86,7 @@ export default async function TravelSpotPage(props: Props) {
       <section className="mt-6">
         <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4">
           {words.map((w) => (
-            <WordCard key={w.id} word={w} />
+            <WordCard key={w.id} word={w} imageFit={ishigakiImageFit(city.id, w.imageUrl)} />
           ))}
         </div>
       </section>

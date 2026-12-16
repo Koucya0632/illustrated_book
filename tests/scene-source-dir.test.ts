@@ -139,7 +139,7 @@ function fakes(options: { stored?: string[]; next?: number } = {}) {
       return { code: "1a2b3c4d" };
     },
     storage: {
-      stored: async () => new Set(options.stored ?? []),
+      stored: async () => new Set([...options.stored ?? [], ...uploaded.map(u => u.file)]),
       put: async (file, _bytes, contentType) => { uploaded.push({ file, contentType }); },
     },
   };
@@ -160,6 +160,27 @@ test("push sends only what storage does not have", async () => {
   await pushScenes(deps, ios, ["post"]);
   assert.equal(uploaded.length, 3);
   assert.ok(uploaded.every(u => u.file !== clip));
+});
+
+test("a file a discard removes while push uploads is put back once the draft is saved", async () => {
+  const clip = contentFile(Buffer.from("a clip"), "mp3");
+  const { deps } = fakes();
+  const storage = new Set([clip]);
+  let lists = 0;
+  deps.storage = {
+    stored: async () => {
+      const now = new Set(storage);
+      // Another draft that used the clip is discarded just after push looked.
+      if (lists++ === 0) storage.delete(clip);
+      return now;
+    },
+    put: async file => { storage.add(file); },
+  };
+  let saved: ScenePackage | undefined;
+  const save = deps.saveDraft;
+  deps.saveDraft = async (pkg, list) => { saved = pkg; return await save(pkg, list); };
+  await pushScenes(deps, ios, ["post"]);
+  for (const media of saved!.media) assert.ok(storage.has(media.file), `${media.name} is not in storage`);
 });
 
 test("push stops when a line was changed without its clip", async () => {

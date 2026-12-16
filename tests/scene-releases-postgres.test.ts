@@ -188,6 +188,13 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.deepEqual((await catalogFor(sql, "draft")).groups, groups("new-b", "new-a"));
     await publishCatalog(sql, await draftCode());
     assert.deepEqual((await catalogFor(sql, "published")).groups, groups("new-b", "new-a"));
+    // The Debug app keeps showing it where it went out, and the next publish is not refused for it.
+    const [draft, live] = [await catalogFor(sql, "draft"), await catalogFor(sql, "published")];
+    assert.deepEqual(draft.groups, live.groups);
+    assert.deepEqual(draft.scenes.map(s => ({ ...s, draft: false })), live.scenes.map(s => ({ ...s, draft: false })));
+    await saveDraft(sql, pkg("new-b", 2), groups("new-b", "new-a"));
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual((await catalogFor(sql, "published")).scenes.map(s => [s.id, s.revision]), [["new-a", 1], ["new-b", 2]]);
   });
 
   await t.test("a push that leaves out a published scene cannot take it off the list", async () => {

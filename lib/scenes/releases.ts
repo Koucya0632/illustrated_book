@@ -179,7 +179,9 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       await tx`UPDATE scene_releases SET status = 'superseded' WHERE scene_id = ${id} AND status = 'published'`;
       await tx`UPDATE scene_releases SET status = 'published', published_at = now() WHERE scene_id = ${id} AND status = 'draft'`;
     }
+    // Both: the Debug app keeps showing a published scene where it went out.
     await writeGroups(tx, "published", seen.groups);
+    await writeGroups(tx, "draft", seen.groups);
     await bump(tx, "published", "draft");
     announce({
       scenes: drafts.map(({ id, revision }) => ({ id, from: before.scenes.find(scene => scene.id === id)?.revision ?? null, to: revision })),

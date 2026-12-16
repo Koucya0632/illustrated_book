@@ -1,6 +1,7 @@
 // Puts 場面 on the server: read and check everything, upload the files storage
 // does not have, then write the rows. In that order, so a row never names a
-// file an app cannot fetch.
+// file an app cannot fetch; and once more after the rows, for a file a
+// `discard` removed in between because no row named it yet.
 
 import { encodePackage, type ScenePackage } from "./package";
 import type { SceneGroup } from "./releases";
@@ -67,5 +68,7 @@ export async function pushScenes(deps: PushDependencies, iosRepo: string, ids: s
   for (const { pkg } of scenes) {
     drafts.push({ id: pkg.scene.id, revision: pkg.scene.revision, ...await deps.saveDraft(pkg, groups) });
   }
+  // Named by a row now, so no later discard removes them.
+  await uploadScenes(deps.storage, scenes);
   return drafts;
 }

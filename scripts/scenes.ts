@@ -104,6 +104,8 @@ async function main() {
         for (const id of groups.flatMap(group => group.scenes)) scenes.push(await readScene(ios, BUNDLED, id, null));
         console.log(`uploaded ${await uploadScenes(storage, scenes)} files`);
         await importBundled(sql, scenes.map(({ pkg }) => pkg), groups);
+        // Again, for a file a discard removed before these rows named it (lib/scenes/push.ts).
+        await uploadScenes(storage, scenes);
         console.log(`${scenes.length} scenes published`);
         return;
       }
@@ -112,6 +114,7 @@ async function main() {
         const pkg = { packageVersion: 1 as const, scene, media: [] };
         await uploadScenes(storage, [{ pkg, files: new Map() }]);
         await saveDraft(sql, pkg, null);
+        await uploadScenes(storage, [{ pkg, files: new Map() }]);
         console.log(`${scene.id} r${scene.revision} ${encodePackage(pkg).file.slice(0, 8)}`);
         return;
       }

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import postgres from "postgres";
-import type { RawScene, ScenePackage } from "../lib/scenes/package";
+import { encodePackage, type RawScene, type ScenePackage } from "../lib/scenes/package";
 import {
-  SceneReleaseError, bundledImages, catalogFor, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft,
-  type PublishChange, type SceneGroup,
+  SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled, nextRevision, publishCatalog, releaseRows, rollback,
+  saveDraft, type PublishChange, type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 
@@ -26,6 +26,7 @@ function pkg(id: string, revision: number, title = id, change: Partial<RawScene>
 const groups = (...scenes: string[]): SceneGroup[] => [{ id: "town", title: text("在街上"), scenes }];
 const hasCode = (code: SceneReleaseError["code"]) => (error: unknown) => error instanceof SceneReleaseError && error.code === code;
 const noUpload = async () => {};
+const noRemove = async () => {};
 
 test("場面 releases", { skip: !databaseUrl }, async t => {
   const sql = postgres(databaseUrl!, { max: 4, onnotice: () => {} });
@@ -34,12 +35,15 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
       SELECT revision, package, package_file, restored_from FROM scene_releases WHERE scene_id = ${id} AND status = 'published'`;
     return row;
   };
+  /** What the Debug app shows above the list. */
+  const draftCode = async () => (await catalogFor(sql, "draft")).code!;
   /** Save and publish in one go, for the steps a test is not about. */
   const release = async (p: ScenePackage, list = groups(p.scene.id)) => {
-    const { code } = await saveDraft(sql, p, list);
-    await publishDrafts(sql, [{ id: p.scene.id, code }]);
+    await saveDraft(sql, p, list);
+    await publishCatalog(sql, await draftCode());
   };
   const ids = async (channel: "published" | "draft") => (await catalogFor(sql, channel)).scenes.map(s => s.id);
+  const numbers = async () => [(await catalogFor(sql, "published")).catalogRevision, (await catalogFor(sql, "draft")).catalogRevision];
 
   t.after(() => sql.end());
   t.beforeEach(async () => {
@@ -54,9 +58,49 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.deepEqual(rows.map(r => [r.relname, r.relrowsecurity]), [["scene_index", true], ["scene_releases", true]]);
   });
 
-  await t.test("an empty database has an empty catalogue", async () => {
-    assert.deepEqual(await catalogFor(sql, "published"), { groups: [], scenes: [] });
-    assert.deepEqual(await catalogFor(sql, "draft"), { groups: [], scenes: [] });
+  await t.test("an empty database has an empty catalogue, number 0", async () => {
+    assert.deepEqual(await catalogFor(sql, "published"), { channel: "published", catalogRevision: 0, groups: [], scenes: [] });
+    const { code, ...draft } = await catalogFor(sql, "draft");
+    assert.deepEqual(draft, { channel: "draft", catalogRevision: 0, groups: [], scenes: [] });
+    assert.match(code!, /^[0-9a-f]{8}$/);
+  });
+
+  await t.test("every change moves the number of the catalogues it changes", async () => {
+    await importBundled(sql, [pkg("cafe", 1)], groups("cafe"));
+    assert.deepEqual(await numbers(), [1, 1]);
+    await saveDraft(sql, pkg("cafe", 2), groups("cafe"));
+    assert.deepEqual(await numbers(), [1, 2]);
+    await saveDraft(sql, pkg("taxi", 1), null);
+    assert.deepEqual(await numbers(), [1, 3]);
+    await assert.rejects(publishCatalog(sql, "00000000"), hasCode("wrong_code"));
+    assert.deepEqual(await numbers(), [1, 3]);
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual(await numbers(), [2, 4]);
+    await rollback(sql, "cafe", noUpload);
+    assert.deepEqual(await numbers(), [3, 5]);
+    await saveDraft(sql, pkg("cafe", 4), groups("cafe", "taxi"));
+    assert.deepEqual(await numbers(), [3, 6]);
+    await discardDraft(sql, "cafe", noRemove);
+    assert.deepEqual(await numbers(), [3, 7]);
+  });
+
+  await t.test("the draft catalogue has a code over every version, group and order", async () => {
+    await importBundled(sql, [pkg("cafe", 1), pkg("taxi", 1)], groups("cafe", "taxi"));
+    const first = await draftCode();
+    assert.equal(await draftCode(), first);
+    assert.equal((await catalogFor(sql, "published")).code, undefined);
+    await saveDraft(sql, pkg("cafe", 2), groups("cafe", "taxi"));
+    const revised = await draftCode();
+    await saveDraft(sql, pkg("cafe", 2), groups("taxi", "cafe"));
+    const reordered = await draftCode();
+    await saveDraft(sql, pkg("cafe", 2), [{ ...groups("taxi", "cafe")[0], title: text("在路上") }]);
+    const renamed = await draftCode();
+    assert.equal(new Set([first, revised, reordered, renamed]).size, 4);
+    // Saved again as it was: a new number, the same code.
+    const number = (await catalogFor(sql, "draft")).catalogRevision;
+    await saveDraft(sql, pkg("cafe", 2), [{ ...groups("taxi", "cafe")[0], title: text("在路上") }]);
+    assert.equal(await draftCode(), renamed);
+    assert.equal((await catalogFor(sql, "draft")).catalogRevision, number + 1);
   });
 
   await t.test("the bundled scenes are imported once, already published", async () => {
@@ -84,24 +128,52 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
       [[1, "published", (await published("cafe")).package_file.slice(0, 8)], [2, "draft", second.code]]);
   });
 
-  await t.test("publishing needs the code of the draft as it is now", async () => {
-    const seen = await saveDraft(sql, pkg("taxi", 1), groups("taxi"));
-    const changed = await saveDraft(sql, pkg("taxi", 1, "又改了一次"), groups("taxi"));
-    await assert.rejects(publishDrafts(sql, [{ id: "taxi", code: seen.code }]), hasCode("wrong_code"));
-    assert.deepEqual(await ids("published"), []);
-    await publishDrafts(sql, [{ id: "taxi", code: changed.code }]);
-    assert.deepEqual(await ids("published"), ["taxi"]);
+  await t.test("publishing makes the published catalogue the draft one, whole", async () => {
+    await importBundled(sql, [pkg("cafe", 1), pkg("bank", 1)], groups("cafe", "bank"));
+    const list: SceneGroup[] = [{ id: "shop", title: text("買東西"), scenes: ["taxi", "cafe"] }, ...groups("bank")];
+    await saveDraft(sql, pkg("cafe", 2, "第二版"), list);
+    await saveDraft(sql, pkg("taxi", 1), list);
+    const seen = await catalogFor(sql, "draft");
+    await publishCatalog(sql, seen.code!);
+    const now = await catalogFor(sql, "published");
+    assert.deepEqual(now.groups, seen.groups);
+    assert.deepEqual(now.scenes, seen.scenes.map(({ draft: _, ...scene }) => scene));
+    assert.equal((await published("cafe")).package.scene.title.en, "第二版");
+    assert.deepEqual((await catalogFor(sql, "draft")).scenes.filter(s => s.draft), []);
+    await assert.rejects(publishCatalog(sql, await draftCode()), hasCode("nothing_to_publish"));
+  });
+
+  await t.test("a draft catalogue changed since its code was read is not published", async () => {
+    await release(pkg("cafe", 1));
+    await release(pkg("cafe", 2));
+    await saveDraft(sql, pkg("taxi", 1), groups("cafe", "taxi"));
+    const seen = await draftCode();
+    await saveDraft(sql, pkg("taxi", 1, "又改了一次"), groups("cafe", "taxi"));
+    await assert.rejects(publishCatalog(sql, seen), hasCode("wrong_code"));
+    const again = await draftCode();
+    await rollback(sql, "cafe", noUpload);
+    await assert.rejects(publishCatalog(sql, again), hasCode("wrong_code"));
+    assert.deepEqual(await ids("published"), ["cafe"]);
+    assert.deepEqual((await catalogFor(sql, "published")).groups, groups("cafe"));
+    await publishCatalog(sql, await draftCode());
     assert.equal((await published("taxi")).package.scene.title.en, "又改了一次");
-    assert.deepEqual((await catalogFor(sql, "published")).groups, groups("taxi"));
-    await assert.rejects(publishDrafts(sql, [{ id: "taxi", code: changed.code }]), hasCode("no_draft"));
+  });
+
+  await t.test("groups changed on their own go out too", async () => {
+    await importBundled(sql, [pkg("cafe", 1), pkg("taxi", 1)], groups("cafe", "taxi"));
+    await saveDraft(sql, pkg("cafe", 2), groups("taxi", "cafe"));
+    await discardDraft(sql, "cafe", noRemove);
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual((await catalogFor(sql, "published")).groups, groups("taxi", "cafe"));
+    assert.deepEqual((await catalogFor(sql, "published")).scenes.map(s => [s.id, s.revision]), [["cafe", 1], ["taxi", 1]]);
   });
 
   await t.test("publishing says what will change before it does", async () => {
     await importBundled(sql, [pkg("cafe", 1)], groups("cafe"));
-    const cafe = await saveDraft(sql, pkg("cafe", 2), groups("taxi", "cafe"));
-    const taxi = await saveDraft(sql, pkg("taxi", 1), groups("taxi", "cafe"));
+    await saveDraft(sql, pkg("cafe", 2), groups("taxi", "cafe"));
+    await saveDraft(sql, pkg("taxi", 1), groups("taxi", "cafe"));
     const said: PublishChange[] = [];
-    await publishDrafts(sql, [{ id: "cafe", code: cafe.code }, { id: "taxi", code: taxi.code }], change => {
+    await publishCatalog(sql, await draftCode(), change => {
       said.push(change);
     });
     assert.deepEqual(said, [{
@@ -110,44 +182,31 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     }]);
   });
 
-  await t.test("a scene the last push does not list cannot go out unseen", async () => {
-    const { code } = await saveDraft(sql, pkg("new-a", 1), groups("new-a"));
+  await t.test("a draft the last push does not list goes out where the Debug app showed it", async () => {
+    await saveDraft(sql, pkg("new-a", 1), groups("new-a"));
     await saveDraft(sql, pkg("new-b", 1), groups("new-b"));
-    await assert.rejects(publishDrafts(sql, [{ id: "new-a", code }]),
-      (error: unknown) => hasCode("unlisted")(error) && /new-a/.test((error as Error).message));
-    assert.deepEqual(await ids("published"), []);
+    assert.deepEqual((await catalogFor(sql, "draft")).groups, groups("new-b", "new-a"));
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual((await catalogFor(sql, "published")).groups, groups("new-b", "new-a"));
   });
 
-  await t.test("publishing one scene cannot take another off the list", async () => {
+  await t.test("a push that leaves out a published scene cannot take it off the list", async () => {
     await release(pkg("new-a", 1));
-    const { code } = await saveDraft(sql, pkg("cafe", 1), groups("cafe"));
-    await assert.rejects(publishDrafts(sql, [{ id: "cafe", code }]),
+    await saveDraft(sql, pkg("cafe", 1), groups("cafe"));
+    await assert.rejects(publishCatalog(sql, await draftCode()),
       (error: unknown) => hasCode("unlisted")(error) && /new-a/.test((error as Error).message));
     assert.deepEqual((await catalogFor(sql, "published")).groups, groups("new-a"));
     assert.deepEqual((await releaseRows(sql)).map(r => [r.sceneId, r.status]), [["cafe", "draft"], ["new-a", "published"]]);
   });
 
-  await t.test("one bad entry publishes nothing", async () => {
-    const cafe = await saveDraft(sql, pkg("cafe", 1), groups("cafe", "taxi"));
-    await saveDraft(sql, pkg("taxi", 1), groups("cafe", "taxi"));
-    await assert.rejects(publishDrafts(sql, [{ id: "cafe", code: cafe.code }, { id: "taxi", code: "00000000" }]), hasCode("wrong_code"));
+  await t.test("one scene of an unknown format holds back the whole catalogue", async () => {
+    await saveDraft(sql, pkg("cafe", 1), groups("cafe", "future"));
+    await saveDraft(sql, pkg("future", 1, "future", { schemaVersion: 99 }), groups("cafe", "future"));
+    await assert.rejects(publishCatalog(sql, await draftCode()), hasCode("unpublishable_schema"));
     assert.deepEqual(await ids("published"), []);
-    assert.deepEqual((await releaseRows(sql)).map(r => r.status), ["draft", "draft"]);
-  });
-
-  await t.test("a scene of an unknown format cannot be published", async () => {
-    const { code } = await saveDraft(sql, pkg("future", 1, "future", { schemaVersion: 99 }), groups("future"));
-    await assert.rejects(publishDrafts(sql, [{ id: "future", code }]), hasCode("unpublishable_schema"));
-    assert.deepEqual(await ids("published"), []);
-    assert.deepEqual(await ids("draft"), ["future"]);
-  });
-
-  await t.test("the public catalogue's groups list only what is published", async () => {
-    const { code } = await saveDraft(sql, pkg("cafe", 1), groups("taxi", "cafe"));
-    await saveDraft(sql, pkg("taxi", 1), groups("taxi", "cafe"));
-    await publishDrafts(sql, [{ id: "cafe", code }]);
-    assert.deepEqual((await catalogFor(sql, "published")).groups, groups("cafe"));
-    assert.deepEqual((await catalogFor(sql, "draft")).groups, groups("taxi", "cafe"));
+    await discardDraft(sql, "future", noRemove);
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual(await ids("published"), ["cafe"]);
   });
 
   await t.test("rolling back republishes the version before it under a larger number", async () => {
@@ -188,7 +247,8 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
   await t.test("a new scene with no earlier version is withdrawn, and can come back", async () => {
     await release(pkg("cafe", 1));
     assert.deepEqual(await rollback(sql, "cafe", noUpload), { withdrawn: true });
-    assert.deepEqual(await catalogFor(sql, "published"), { groups: [], scenes: [] });
+    const { groups: shown, scenes } = await catalogFor(sql, "published");
+    assert.deepEqual({ shown, scenes }, { shown: [], scenes: [] });
     assert.equal(await nextRevision(sql, "cafe"), 2);
     await release(pkg("cafe", 2));
     assert.deepEqual(await ids("published"), ["cafe"]);
@@ -223,6 +283,31 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     // A push that brings no groups keeps the ones there are.
     await saveDraft(sql, pkg("another", 1), null);
     assert.deepEqual((await catalogFor(sql, "draft")).groups, groups("cafe", "another", "unlisted"));
+  });
+
+  await t.test("discarding a draft removes the files only it used", async () => {
+    const fresh = { name: "bye.mp3", file: `${"b".repeat(64)}.mp3`, bytes: 3 };
+    await release(pkg("cafe", 1));
+    const draft = pkg("cafe", 2, "第二版");
+    draft.media.push(fresh);
+    await saveDraft(sql, draft, groups("cafe", "taxi"));
+    // Uses only the clip cafe r1 uses too.
+    const taxi = pkg("taxi", 1);
+    await saveDraft(sql, taxi, groups("cafe", "taxi"));
+    const asked: string[][] = [];
+    const remove = async (files: string[]) => { asked.push(files); };
+    const own = [fresh.file, encodePackage(draft).file].sort();
+    assert.deepEqual(await discardDraft(sql, "cafe", remove), { removed: own });
+    assert.deepEqual(await discardDraft(sql, "taxi", remove), { removed: [encodePackage(taxi).file] });
+    assert.deepEqual(asked, [own, [encodePackage(taxi).file]]);
+    assert.deepEqual((await catalogFor(sql, "draft")).scenes.map(s => [s.id, s.revision, s.draft]), [["cafe", 1, undefined]]);
+    await assert.rejects(discardDraft(sql, "cafe", remove), hasCode("no_draft"));
+  });
+
+  await t.test("a draft whose files could not be removed is kept", async () => {
+    await saveDraft(sql, pkg("cafe", 1), groups("cafe"));
+    await assert.rejects(discardDraft(sql, "cafe", async () => { throw new Error("no network"); }), /no network/);
+    assert.deepEqual((await releaseRows(sql)).map(r => [r.sceneId, r.status]), [["cafe", "draft"]]);
   });
 
   await t.test("the pictures the apps were built with are those of the bundled scenes only", async () => {

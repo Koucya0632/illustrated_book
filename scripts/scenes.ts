@@ -2,8 +2,9 @@
 //
 //   npm run scenes -- status
 //   npm run scenes -- push <id…>
-//   npm run scenes -- publish <id>@<code>…
+//   npm run scenes -- publish <code>          the code the Debug app shows above the list
 //   npm run scenes -- rollback <id>
+//   npm run scenes -- discard <id>            drops a draft and the files only it uses
 //   npm run scenes -- import-bundled          once, before the first release
 //   npm run scenes -- push-unsupported        a draft no app can play, for testing the apps
 //
@@ -17,10 +18,10 @@ import postgres from "postgres";
 import { encodePackage, type RawScene } from "../lib/scenes/package";
 import { pushScenes, uploadScenes, type SceneStorage } from "../lib/scenes/push";
 import {
-  bundledImages, importBundled, nextRevision, publishDrafts, releaseRows, rollback, saveDraft, type SceneGroup,
+  bundledImages, discardDraft, importBundled, nextRevision, publishCatalog, releaseRows, rollback, saveDraft, type SceneGroup,
 } from "../lib/scenes/releases";
 import { checkSources, readGroups, readScene } from "../lib/scenes/source-dir";
-import { ensurePublicBucket, listPublicObjects, putPublicObject } from "../lib/storage/public-writer";
+import { ensurePublicBucket, listPublicObjects, putPublicObject, removePublicObjects } from "../lib/storage/public-writer";
 
 const BUNDLED = "Tuji/Resources/Scenes";
 
@@ -68,12 +69,11 @@ async function main() {
         return;
       }
       case "publish": {
-        const wanted = some("<id>@<code>").map(argument => {
-          const [id, code] = argument.split("@");
-          if (!id || !/^[0-9a-f]{8}$/.test(code ?? "")) throw new Error(`${argument}: write it as <id>@<code>, with the code the Debug app shows`);
-          return { id, code };
-        });
-        await publishDrafts(sql, wanted, change => {
+        const [code] = rest;
+        if (rest.length !== 1 || !/^[0-9a-f]{8}$/.test(code)) {
+          throw new Error("publish takes one catalogue code: the one the Debug app shows above the list");
+        }
+        await publishCatalog(sql, code, change => {
           for (const { id, from, to } of change.scenes) console.log(`${id}: ${from === null ? "new" : `r${from}`} → r${to}`);
           const lines = (groups: SceneGroup[]) => groups.map(group => `${group.id} ${JSON.stringify(group.title)}: ${group.scenes.join(", ")}`);
           const [from, to] = [lines(change.groups.from), lines(change.groups.to)];
@@ -89,6 +89,13 @@ async function main() {
         const [id] = rest;
         const result = await rollback(sql, id, async pkg => { await uploadScenes(storage, [{ pkg, files: new Map() }]); });
         console.log("withdrawn" in result ? `${id}: taken down` : `${id}: r${result.restoredFrom} is published again as r${result.revision}`);
+        return;
+      }
+      case "discard": {
+        if (rest.length !== 1) throw new Error("discard needs one scene id");
+        const [id] = rest;
+        const { removed } = await discardDraft(sql, id, files => removePublicObjects("scene-media", files.map(file => `files/${file}`)));
+        console.log(`${id}: draft dropped, ${removed.length} files removed`);
         return;
       }
       case "import-bundled": {
@@ -109,7 +116,7 @@ async function main() {
         return;
       }
       default:
-        throw new Error("one of: status, push, publish, rollback, import-bundled, push-unsupported");
+        throw new Error("one of: status, push, publish, rollback, discard, import-bundled, push-unsupported");
     }
   } finally {
     await sql.end();

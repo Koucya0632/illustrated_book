@@ -7,7 +7,8 @@ import type postgres from "postgres";
  *   once it has been published; only its status does. `superseded` means it
  *   can be rolled back to. `retired` means it cannot: it was rolled back
  *   from, or its content has already been published again under a new number.
- * - `scene_index` — the groups the list shows, in order, for each channel.
+ * - `scene_index` — the groups the list shows, in order, for each channel, and
+ *   the catalogue's number.
  */
 export const SCENE_RELEASE_DDL = [
   `CREATE TABLE IF NOT EXISTS scene_releases (
@@ -33,6 +34,9 @@ export const SCENE_RELEASE_DDL = [
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`,
   `ALTER TABLE scene_index ENABLE ROW LEVEL SECURITY`,
+  // Goes up by one with every change to the channel, so an app can tell an
+  // older catalogue (a CDN, another instance) from a newer one.
+  `ALTER TABLE scene_index ADD COLUMN IF NOT EXISTS revision INT NOT NULL DEFAULT 0`,
 ];
 
 export async function migrateSceneReleaseSchema(sql: postgres.Sql): Promise<void> {

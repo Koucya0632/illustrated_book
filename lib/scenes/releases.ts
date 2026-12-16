@@ -1,7 +1,8 @@
 // What state each 場面版本 is in, and the moves between them: draft, publish,
-// roll back. Only the database is touched here; files are in storage before
-// any row names them.
+// roll back, discard. Only the database is touched here, and storage through
+// the callbacks: files are in storage before any row names them.
 
+import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import type { LocalizedText } from "../scene-walk/content";
 import { encodePackage, shortCode, withRevision, type ScenePackage } from "./package";
@@ -25,16 +26,22 @@ export interface CatalogScene {
   draft?: true;
 }
 
+export type SceneChannel = "published" | "draft";
+
 export interface SceneCatalog {
+  channel: SceneChannel;
+  /** One up with every change to this channel. An app takes only a larger one. */
+  catalogRevision: number;
+  /** Only the draft one: what the Debug app shows, and what publishing asks for. */
+  code?: string;
   groups: SceneGroup[];
   scenes: CatalogScene[];
 }
 
-export type SceneChannel = "published" | "draft";
-
 export class SceneReleaseError extends Error {
   constructor(
-    readonly code: "wrong_revision" | "wrong_code" | "no_draft" | "unpublishable_schema" | "unlisted" | "nothing_to_roll_back" | "already_imported",
+    readonly code: "wrong_revision" | "wrong_code" | "no_draft" | "unpublishable_schema" | "unlisted" | "nothing_to_roll_back"
+      | "already_imported" | "nothing_to_publish",
     message: string,
   ) {
     super(message);
@@ -58,6 +65,30 @@ const json = (tx: postgres.TransactionSql, value: unknown) => tx.json(value as p
 async function writeGroups(tx: postgres.TransactionSql, channel: SceneChannel, groups: SceneGroup[]) {
   await tx`INSERT INTO scene_index (channel, groups) VALUES (${channel}, ${json(tx, groups)})
     ON CONFLICT (channel) DO UPDATE SET groups = EXCLUDED.groups, updated_at = now()`;
+}
+
+/** Once per change, for each channel whose catalogue it changes. */
+async function bump(tx: postgres.TransactionSql, ...channels: SceneChannel[]) {
+  for (const channel of channels) {
+    await tx`INSERT INTO scene_index (channel, groups, revision) VALUES (${channel}, '[]'::jsonb, 1)
+      ON CONFLICT (channel) DO UPDATE SET revision = scene_index.revision + 1, updated_at = now()`;
+  }
+}
+
+/** JSON with every object's keys in order, so the same catalogue always reads the same. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** Every version, group and order in a catalogue, in 8 characters. The number is not in it. */
+export function catalogCode(catalog: Pick<SceneCatalog, "groups" | "scenes">): string {
+  const scenes = [...catalog.scenes].sort((a, b) => (a.id < b.id ? -1 : 1)).map(scene => [scene.id, scene.revision, scene.package]);
+  return createHash("sha256").update(canonical({ groups: catalog.groups, scenes })).digest("hex").slice(0, 8);
 }
 
 async function insertRelease(tx: postgres.TransactionSql, pkg: ScenePackage,
@@ -90,6 +121,7 @@ export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[
     await tx`DELETE FROM scene_releases WHERE scene_id = ${id} AND status = 'draft'`;
     const file = await insertRelease(tx, pkg, { status: "draft" });
     if (groups) await writeGroups(tx, "draft", groups);
+    await bump(tx, "draft");
     return { code: shortCode(file) };
   });
 }
@@ -105,6 +137,7 @@ export async function importBundled(sql: Sql, pkgs: ScenePackage[], groups: Scen
     for (const pkg of pkgs) await insertRelease(tx, pkg, { status: "published", bundled: true });
     await writeGroups(tx, "draft", groups);
     await writeGroups(tx, "published", groups);
+    await bump(tx, "published", "draft");
   });
 }
 
@@ -115,43 +148,69 @@ export interface PublishChange {
 }
 
 /**
- * All of them or none. `code` is what the person saw in the Debug app, so a
- * draft changed since then is refused. The groups go out with them, as the last
- * push had them. `announce` hears what will change once nothing can refuse it.
+ * Makes the published catalogue the draft one, whole: every draft, the groups
+ * and their order. `code` is what the person saw above the list in the Debug
+ * app, so a draft catalogue changed since then is refused. `announce` hears
+ * what will change once nothing can refuse it.
  */
-export async function publishDrafts(sql: Sql, wanted: { id: string; code: string }[],
-  announce: (change: PublishChange) => void = () => {}): Promise<void> {
+export async function publishCatalog(sql: Sql, code: string, announce: (change: PublishChange) => void = () => {}): Promise<void> {
   await change(sql, async tx => {
+    const seen = await catalogFor(tx, "draft");
+    if (seen.code !== code) throw new SceneReleaseError("wrong_code", `the draft catalogue is now ${seen.code}, not ${code}`);
     const before = await catalogFor(tx, "published");
-    for (const { id, code } of wanted) {
-      const [draft] = await tx<{ schema_version: number; package_file: string }[]>`
-        SELECT schema_version, package_file FROM scene_releases WHERE scene_id = ${id} AND status = 'draft'`;
-      if (!draft) throw new SceneReleaseError("no_draft", `${id}: no draft`);
-      if (shortCode(draft.package_file) !== code) {
-        throw new SceneReleaseError("wrong_code", `${id}: the draft is now ${shortCode(draft.package_file)}, not ${code}`);
-      }
-      if (!PUBLISHABLE_SCHEMAS.includes(draft.schema_version)) {
-        throw new SceneReleaseError("unpublishable_schema", `${id}: no released app plays schema ${draft.schema_version}`);
-      }
-      await tx`UPDATE scene_releases SET status = 'superseded' WHERE scene_id = ${id} AND status = 'published'`;
-      await tx`UPDATE scene_releases SET status = 'published', published_at = now() WHERE scene_id = ${id} AND status = 'draft'`;
+    const drafts = seen.scenes.filter(scene => scene.draft);
+    if (!drafts.length && canonical(before.groups) === canonical(seen.groups)) {
+      throw new SceneReleaseError("nothing_to_publish", "the draft catalogue is the published one");
     }
-    await tx`INSERT INTO scene_index (channel, groups) SELECT 'published', groups FROM scene_index WHERE channel = 'draft'
-      ON CONFLICT (channel) DO UPDATE SET groups = EXCLUDED.groups, updated_at = now()`;
-
-    const after = await catalogFor(tx, "published");
+    for (const draft of drafts) {
+      if (!PUBLISHABLE_SCHEMAS.includes(draft.schemaVersion)) {
+        throw new SceneReleaseError("unpublishable_schema", `${draft.id}: no released app plays schema ${draft.schemaVersion}`);
+      }
+    }
     // The last push may have come from a branch that does not have every scene.
-    const listed = new Set(after.groups.flatMap(group => group.scenes));
-    const unlisted = after.scenes.filter(scene => !listed.has(scene.id)).map(scene => scene.id);
+    const listed = new Set(seen.groups.flatMap(group => group.scenes));
+    const unlisted = seen.scenes.filter(scene => !listed.has(scene.id)).map(scene => scene.id);
     if (unlisted.length) {
       throw new SceneReleaseError("unlisted",
         `the groups of the last push do not list ${unlisted.join(", ")}; push again from a checkout whose index.json lists every published scene`);
     }
-    const revisionIn = (catalog: SceneCatalog, id: string) => catalog.scenes.find(scene => scene.id === id)?.revision;
+
+    for (const { id } of drafts) {
+      await tx`UPDATE scene_releases SET status = 'superseded' WHERE scene_id = ${id} AND status = 'published'`;
+      await tx`UPDATE scene_releases SET status = 'published', published_at = now() WHERE scene_id = ${id} AND status = 'draft'`;
+    }
+    await writeGroups(tx, "published", seen.groups);
+    await bump(tx, "published", "draft");
     announce({
-      scenes: wanted.map(({ id }) => ({ id, from: revisionIn(before, id) ?? null, to: revisionIn(after, id)! })),
-      groups: { from: before.groups, to: after.groups },
+      scenes: drafts.map(({ id, revision }) => ({ id, from: before.scenes.find(scene => scene.id === id)?.revision ?? null, to: revision })),
+      groups: { from: before.groups, to: seen.groups },
     });
+  });
+}
+
+/**
+ * Drops a draft, and removes from storage the files no other version names.
+ * The files go before the row does, inside the change: if they cannot be
+ * removed, the draft stays.
+ */
+export async function discardDraft(sql: Sql, sceneId: string, remove: (files: string[]) => Promise<void>,
+): Promise<{ removed: string[] }> {
+  return await change(sql, async tx => {
+    const [draft] = await tx<{ package: ScenePackage; package_file: string }[]>`
+      SELECT package, package_file FROM scene_releases WHERE scene_id = ${sceneId} AND status = 'draft'`;
+    if (!draft) throw new SceneReleaseError("no_draft", `${sceneId}: no draft`);
+    const own = new Set([draft.package_file, ...draft.package.media.map(media => media.file)]);
+    const used = await tx<{ file: string }[]>`
+      SELECT package_file AS file FROM scene_releases WHERE NOT (scene_id = ${sceneId} AND status = 'draft')
+      UNION
+      SELECT media ->> 'file' FROM scene_releases, jsonb_array_elements(package -> 'media') AS media
+      WHERE NOT (scene_id = ${sceneId} AND status = 'draft')`;
+    for (const { file } of used) own.delete(file);
+    const removed = [...own].sort();
+    await tx`DELETE FROM scene_releases WHERE scene_id = ${sceneId} AND status = 'draft'`;
+    await bump(tx, "draft");
+    if (removed.length) await remove(removed);
+    return { removed };
   });
 }
 
@@ -184,32 +243,46 @@ export async function rollback(sql: Sql, sceneId: string, upload: (pkg: ScenePac
     await tx`DELETE FROM scene_releases WHERE scene_id = ${sceneId} AND status = 'draft'`;
     await tx`UPDATE scene_releases SET status = 'retired'
       WHERE scene_id = ${sceneId} AND (status = 'published' OR revision = ${before?.revision ?? null})`;
+    await bump(tx, "published", "draft");
     if (!before || !restored) return { withdrawn: true as const };
     await insertRelease(tx, restored, { status: "published", restoredFrom: before.revision });
     return { revision: restored.scene.revision, restoredFrom: before.revision };
   });
 }
 
-/** What an app on this channel lists. Reads no 場面 content, so asking often is cheap. */
+/**
+ * What an app on this channel lists. Reads no 場面 content, so asking often is
+ * cheap. One statement, so the number, the groups and the versions are from
+ * the same moment even while a change commits.
+ */
 export async function catalogFor(sql: Reader, channel: SceneChannel): Promise<SceneCatalog> {
   const statuses = channel === "draft" ? ["published", "draft"] : ["published"];
-  const rows = await sql<{ scene_id: string; revision: number; status: string; schema_version: number; destination: string; package_file: string }[]>`
-    SELECT DISTINCT ON (scene_id) scene_id, revision, status, schema_version, destination, package_file
-    FROM scene_releases WHERE status = ANY(${statuses})
-    ORDER BY scene_id, (status = 'draft') DESC`;
-  const scenes = rows.map((row): CatalogScene => ({
+  type Row = { scene_id: string; revision: number; status: string; schema_version: number; destination: string; package_file: string };
+  const [found] = await sql<{ revision: number | null; groups: SceneGroup[] | null; rows: Row[] }[]>`
+    SELECT i.revision, i.groups, COALESCE((
+      SELECT json_agg(r ORDER BY r.scene_id) FROM (
+        SELECT DISTINCT ON (scene_id) scene_id, revision, status, schema_version, destination, package_file
+        FROM scene_releases WHERE status = ANY(${statuses})
+        ORDER BY scene_id, (status = 'draft') DESC) AS r
+    ), '[]'::json) AS rows
+    FROM (SELECT 1) AS one LEFT JOIN scene_index AS i ON i.channel = ${channel}`;
+  const scenes = found.rows.map((row): CatalogScene => ({
     id: row.scene_id, revision: row.revision, schemaVersion: row.schema_version,
     destination: row.destination, package: row.package_file,
     ...(row.status === "draft" ? { draft: true as const } : {}),
   }));
 
-  const [index] = await sql<{ groups: SceneGroup[] }[]>`SELECT groups FROM scene_index WHERE channel = ${channel}`;
   const here = new Set(scenes.map(scene => scene.id));
-  const groups = (index?.groups ?? []).map(group => ({ ...group, scenes: group.scenes.filter(id => here.has(id)) }));
+  const groups = (found.groups ?? []).map(group => ({ ...group, scenes: group.scenes.filter(id => here.has(id)) }));
   // A draft can come from a branch whose index the last push replaced; it must still be there to look at.
   const listed = new Set(groups.flatMap(group => group.scenes));
   if (channel === "draft") groups.at(-1)?.scenes.push(...scenes.filter(scene => scene.draft && !listed.has(scene.id)).map(scene => scene.id));
-  return { groups: groups.filter(group => group.scenes.length), scenes };
+  const catalog = { groups: groups.filter(group => group.scenes.length), scenes };
+  return {
+    channel, catalogRevision: found.revision ?? 0,
+    ...(channel === "draft" ? { code: catalogCode(catalog) } : {}),
+    ...catalog,
+  };
 }
 
 /** Pictures the apps were built with, name → file. */

@@ -14,7 +14,7 @@ import type { SceneWalkModel, WalkTurn, WalkTurnRequest } from "../lib/scene-wal
 import { ModelFailure, type TopicChatModel } from "../lib/topic-chat/model";
 import { createSceneSource } from "../lib/scene-walk/scene-source";
 import type { RawScene } from "../lib/scenes/package";
-import { publishDrafts, rollback, saveDraft } from "../lib/scenes/releases";
+import { catalogFor, publishCatalog, rollback, saveDraft } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 import { createSceneWalkHandler, SCENE_WALK_PRICING, type SceneWalkAction } from "../lib/scene-walk/service";
 import { migrateTopicChatSchema } from "../lib/topic-chat/schema";
@@ -321,8 +321,8 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
         const text = JSON.stringify({ ...raw, revision, ...change });
         const scene = JSON.parse(revision > 1 ? text.replaceAll("konbini-checkout.heat", `konbini-checkout.heat-${revision}`) : text) as RawScene;
         const groups = [{ id: "konbini-cafe", title, scenes: [scene.id] }];
-        const { code } = await saveDraft(sql, { packageVersion: 1, scene, media: [] }, groups);
-        await publishDrafts(sql, [{ id: scene.id, code }]);
+        await saveDraft(sql, { packageVersion: 1, scene, media: [] }, groups);
+        await publishCatalog(sql, (await catalogFor(sql, "draft")).code!);
       };
       const revisionOf = async (userId: string, walkId: string) => (await store.chat(userId, walkId))!.sceneRevision;
       t.beforeEach(async () => { await sql`DELETE FROM scene_releases`; });

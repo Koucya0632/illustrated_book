@@ -6,7 +6,8 @@ import type { SceneCatalog, SceneChannel } from "../lib/scenes/releases";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://example.supabase.co";
 
-const catalog: SceneCatalog = {
+const catalog: Omit<SceneCatalog, "channel"> = {
+  catalogRevision: 7,
   groups: [{ id: "town", title: { "zh-Hant": "在街上", "zh-Hans": "在街上", en: "Around town" }, scenes: ["cafe"] }],
   scenes: [{ id: "cafe", revision: 2, schemaVersion: 3, destination: "japan", package: `${"a".repeat(64)}.json` }],
 };
@@ -19,7 +20,7 @@ function handlers(options: { user?: string | null; allowed?: string; fails?: boo
       async catalog(channel) {
         asked.push(channel);
         if (options.fails) throw new Error("no database");
-        return catalog;
+        return channel === "draft" ? { channel, ...catalog, code: "1a2b3c4d" } : { channel, ...catalog };
       },
       currentUserId: async () => options.user ?? null,
       draftUserIds: () => options.allowed,
@@ -36,7 +37,7 @@ test("the public catalogue lists what is published and says where the files are"
   const response = await h.published(get("/api/scenes"));
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual({ groups: body.groups, scenes: body.scenes }, catalog);
+  assert.deepEqual({ catalogRevision: body.catalogRevision, groups: body.groups, scenes: body.scenes }, catalog);
   assert.match(body.filesBase, /\/scene-media\/files$/);
   assert.deepEqual(h.asked, ["published"]);
 });
@@ -98,4 +99,12 @@ test("drafts are for the listed accounts only", async () => {
     assert.equal(response.headers.get("Vercel-CDN-Cache-Control"), "no-store");
     assert.deepEqual(h.asked, status === 200 ? ["draft"] : []);
   }
+});
+
+test("both catalogues say which they are and their number; only the draft one has a code", async () => {
+  const h = handlers({ user: "me", allowed: "me" });
+  const published = await (await h.published(get("/api/scenes"))).json();
+  const draft = await (await h.draft(get("/api/scenes/draft"))).json();
+  assert.deepEqual([published.channel, published.catalogRevision, published.code], ["published", 7, undefined]);
+  assert.deepEqual([draft.channel, draft.catalogRevision, draft.code], ["draft", 7, "1a2b3c4d"]);
 });

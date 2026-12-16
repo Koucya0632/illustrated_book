@@ -11,6 +11,7 @@ import { checkSources, readGroups, readScene } from "../lib/scenes/source-dir";
 
 const label = { "zh-Hant": "包裹", "zh-Hans": "包裹", en: "Parcel" };
 const backdrop = { focus: [0.5, 0.4], spots: [[0.5, 0.7]], propWidth: 0.24, counterEdge: 0.6 };
+const source = "自己拍的";
 const text = { "zh-Hant": "郵局", "zh-Hans": "邮局", en: "Post office" };
 const groups: SceneGroup[] = [{ id: "services", title: text, scenes: ["post"] }];
 
@@ -37,7 +38,7 @@ beforeEach(async () => {
   write("scenes/index.json", JSON.stringify({ groups, released: [] }));
   write("scenes/audio/post.q1.p1.mp3", "a clip");
   write("scenes/images/bg-post.jpg", await picture(200, 300));
-  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop } }));
+  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
   write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/prop-parcel.png", "a prop");
   write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/Contents.json", "{}");
   for (const script of ["validate-scenes", "check-word-ids", "generate-scene-audio"]) {
@@ -73,14 +74,25 @@ test("a missing clip or picture is named", async () => {
 test("a new photo needs to say where things stand in it, a new prop what it is", async () => {
   write("scenes/images/index.json", "{}");
   await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*backdrop/);
-  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop: { ...backdrop, focus: [50, 40] } } }));
+  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop: { ...backdrop, focus: [50, 40] }, source } }));
   await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*backdrop/);
-  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop } }));
+  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
   // The same prop, for apps built without it.
   await assert.rejects(readScene(ios, "scenes", "post", new Map()), /prop-parcel.*label/);
-  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop }, "prop-parcel": { label } }));
+  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source }, "prop-parcel": { label, source } }));
   const { pkg } = await readScene(ios, "scenes", "post", new Map());
   assert.deepEqual(pkg.media.at(-1)!.label, label);
+});
+
+test("a new picture without a licence source is not pushed", async () => {
+  for (const note of [{ backdrop }, { backdrop, source: "  " }, { backdrop, source: 1 }]) {
+    write("scenes/images/index.json", JSON.stringify({ "bg-post": note }));
+    await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*source/, JSON.stringify(note));
+  }
+  // The pictures the apps were built with need none.
+  write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
+  const { pkg } = await readScene(ios, "scenes", "post", bundled());
+  assert.equal(pkg.media.some(m => "source" in m), false);
 });
 
 test("a photo that is not 2:3 is refused", async () => {

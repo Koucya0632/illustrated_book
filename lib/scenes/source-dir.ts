@@ -94,7 +94,7 @@ export async function readScene(iosRepo: string, dir: SceneDir, id: string,
 
   const assets = assetPictures(iosRepo);
   const notesPath = join(root, "images/index.json");
-  const notes = existsSync(notesPath) ? readJson<Record<string, { backdrop?: unknown; label?: unknown }>>(notesPath) : {};
+  const notes = existsSync(notesPath) ? readJson<Record<string, { backdrop?: unknown; label?: unknown; source?: unknown }>>(notesPath) : {};
   const backgrounds = new Set(Object.values(scene.stage?.steps ?? {}).map(step => step.background));
   for (const name of names.images) {
     if (!NAME.test(name)) throw new Error(`${id}: not a picture name: ${name}`);
@@ -116,6 +116,10 @@ export async function readScene(iosRepo: string, dir: SceneDir, id: string,
     } else {
       if (!isLabel(note?.label)) throw new Error(`${id}: ${name} needs a label in images/index.json, in zh-Hant, zh-Hans and en`);
       entry.label = note.label;
+    }
+    // Where it came from and on what terms: a photo bought, found or taken. The apps never read it.
+    if (typeof note?.source !== "string" || note.source.trim() === "") {
+      throw new Error(`${id}: ${name} needs a source in images/index.json: where the picture is from, and that it may be used`);
     }
   }
   return { pkg: { packageVersion: 1, scene, media }, files };

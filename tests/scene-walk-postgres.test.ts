@@ -304,13 +304,15 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.deepEqual(after.json.walks.map(w => w.id), [started.json.walk.id]);
     });
 
-    await t.test("an older app revision plays the server copy", async () => {
+    await t.test("before anything is released, the server copy is walked at its own version only", async () => {
       const h = await harness();
-      const started = await h.start({ sceneRevision: 99 });
+      const started = await h.start({ sceneRevision: konbini.revision });
       assert.equal(started.status, 200);
       const row = await store.chat(h.userId, started.json.walk.id);
-      assert.equal(row!.sceneRevision, konbini.revision);
       assert.equal(row!.sceneRevision, 1);
+      const refused = await h.start({ sceneRevision: 99, fresh: true });
+      assert.equal(refused.status, 404);
+      assert.equal(refused.json.error, "scene_unavailable");
     });
 
     await t.test("released scenes", async t => {
@@ -344,7 +346,7 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       await t.test("a new walk plays the version the app has", async () => {
         await release(1);
         await release(2);
-        for (const { has, plays } of [{ has: 1, plays: 1 }, { has: 2, plays: 2 }, { has: 99, plays: 2 }]) {
+        for (const { has, plays } of [{ has: 1, plays: 1 }, { has: 2, plays: 2 }]) {
           const h = await harness();
           const started = (await h.start({ sceneRevision: has })).json;
           assert.equal(await revisionOf(h.userId, started.walk.id), plays, `the app has ${has}`);
@@ -352,14 +354,36 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
         }
       });
 
-      await t.test("an app still on a version that was rolled back walks the one published now", async () => {
+      await t.test("a version the server never had cannot be walked", async () => {
+        await release(1);
+        const h = await harness();
+        const refused = await h.start({ sceneRevision: 99 });
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
+        assert.equal(h.control.turns.length, 0);
+      });
+
+      await t.test("an app on a version that was just rolled back walks that version", async () => {
         await release(1);
         await release(2);
         await rollback(sql, "konbini-checkout", async () => {});
         const h = await harness();
         const started = (await h.start({ sceneRevision: 2 })).json;
-        assert.equal(await revisionOf(h.userId, started.walk.id), 3);
-        assert.equal(started.messages[0].ai!.line.text, "ask:konbini-checkout.heat");
+        assert.equal(await revisionOf(h.userId, started.walk.id), 2);
+        assert.equal(started.messages[0].ai!.line.text, "ask:konbini-checkout.heat-2");
+      });
+
+      await t.test("a walk goes on after its scene is taken down; a new one cannot start", async () => {
+        await release(1);
+        const h = await harness();
+        const started = (await h.start()).json;
+        await rollback(sql, "konbini-checkout", async () => {});
+        const replied = await h.reply(started);
+        assert.equal(replied.status, 200);
+        assert.equal(h.lastAi(replied.json).ai!.line.text, "ask:konbini-checkout.bag");
+        const refused = await (await harness()).start();
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
       });
 
       await t.test("a scene that became a members' one is refused, whatever version the app names", async () => {

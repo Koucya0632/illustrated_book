@@ -263,8 +263,9 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
   /**
    * A scene this person may walk: released, in Japan (Moira walks in Japanese),
    * with a route, and a lifetime one only for lifetime members. It is the
-   * version the app has when the server still has it, so both name the same
-   * 問句; who may open it is what the published version says.
+   * version the app has, even one rolled back since, so both name the same
+   * 問句; one the server never had is refused. Who may open it is what the
+   * published version says.
    */
   async function sceneOrThrow(s: ChatSession, sceneId: string, revision: number): Promise<WalkScene> {
     const scene = await deps.scenes().at(sceneId, revision);

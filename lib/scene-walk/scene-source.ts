@@ -1,6 +1,7 @@
-// Which 場面 a walk plays: the version the app has when the server still has it,
-// else the one published now. Reads lib/scenes's releases; a 場面 nobody has
-// released yet comes from the copy in ./content.
+// Which 場面 a walk plays: exactly the version the phone has, rolled back or not
+// (docs/adr/0006 in the parent repo), so the 問句 on both sides are the same.
+// Reads lib/scenes's releases; a 場面 nobody has released yet comes from the
+// copy in ./content.
 
 import type postgres from "postgres";
 import type { RawScene } from "../scenes/package";
@@ -11,8 +12,8 @@ export interface SceneSource {
   /** What is published now; null when the 場面 was taken down or never existed. */
   current(id: string): Promise<WalkScene | null>;
   /**
-   * That revision; when it was published again under a new number, that one;
-   * when it was rolled back as bad or is not known here, `current`.
+   * That revision, whatever became of it since; with no revision, `current`.
+   * Null when this server never had it: a walk is never swapped to another.
    */
   at(id: string, revision: number | null): Promise<WalkScene | null>;
 }
@@ -20,17 +21,8 @@ export interface SceneSource {
 interface Versions {
   published: number | null;
   last: number;
-  playable: Set<number>;
-  /** Revision → the one that holds its content since a rollback. */
-  restoredAs: Map<number, number>;
-}
-
-/** The revision to play for an app that has `wanted`. A restored number is always larger, so this ends. */
-function playableFor(wanted: number | null, versions: Versions): number | null {
-  for (let next = wanted ?? undefined; next !== undefined; next = versions.restoredAs.get(next)) {
-    if (versions.playable.has(next)) return next;
-  }
-  return versions.published;
+  /** Every revision ever published, retired ones too. */
+  known: Set<number>;
 }
 
 /** How long a process goes on with the versions it last read. */
@@ -41,16 +33,14 @@ export function createSceneSource(sql: postgres.Sql, options: { now?: () => numb
   const bodies = new Map<string, Promise<WalkScene | null>>();
 
   const versions = remember(async () => {
-    const rows = await sql<{ scene_id: string; revision: number; status: string; restored_from: number | null }[]>`
-      SELECT scene_id, revision, status, restored_from FROM scene_releases WHERE status <> 'draft'`;
+    const rows = await sql<{ scene_id: string; revision: number; status: string }[]>`
+      SELECT scene_id, revision, status FROM scene_releases WHERE status <> 'draft'`;
     const scenes = new Map<string, Versions>();
     for (const row of rows) {
-      const scene = scenes.get(row.scene_id)
-        ?? { published: null, last: 0, playable: new Set<number>(), restoredAs: new Map<number, number>() };
+      const scene = scenes.get(row.scene_id) ?? { published: null, last: 0, known: new Set<number>() };
       scenes.set(row.scene_id, scene);
       if (row.status === "published") scene.published = row.revision;
-      if (row.status !== "retired") scene.playable.add(row.revision);
-      if (row.restored_from !== null) scene.restoredAs.set(row.restored_from, row.revision);
+      scene.known.add(row.revision);
       scene.last = Math.max(scene.last, row.revision);
     }
     return scenes;
@@ -75,9 +65,12 @@ export function createSceneSource(sql: postgres.Sql, options: { now?: () => numb
     let scene = (await versions()).get(id);
     // The app learnt of this one from a catalogue newer than what is remembered here.
     if (revision !== null && revision > (scene?.last ?? 0)) scene = (await versions(0)).get(id);
-    if (!scene) return sceneById(id);
-    const playing = scene.published === null ? null : playableFor(revision, scene);
-    return playing === null ? null : await body(id, playing);
+    if (!scene) {
+      const copy = sceneById(id);
+      return copy && (revision === null || revision === copy.revision) ? copy : null;
+    }
+    const playing = revision ?? scene.published;
+    return playing !== null && scene.known.has(playing) ? await body(id, playing) : null;
   }
 
   return { at, current: id => at(id, null) };

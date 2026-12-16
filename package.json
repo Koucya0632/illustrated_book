@@ -18,6 +18,7 @@
     "build": "next build",
     "start": "next start",
     "migrate": "tsx scripts/migrate.ts",
+    "scenes": "tsx --env-file=.env.local scripts/scenes.ts",
     "insights:load": "tsx --env-file=.env.local scripts/load-word-insights.ts",
     "insights:load:ja": "tsx --env-file=.env.local scripts/load-word-insights.ts --ja",
     "insights:migrate": "tsx --env-file=.env.local scripts/migrate-word-insights.ts",

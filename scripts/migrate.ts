@@ -23,6 +23,7 @@ import { migrateAssistantSchema } from "../lib/assistant/schema";
 import { backfillCaptureUsage } from "../lib/ai-operations/usage";
 import { migrateVocabularySchema } from "../lib/assistant/vocabulary/schema";
 import { migrateGrammarSchema } from "../lib/assistant/grammar/schema";
+import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 import { migrateTopicChatSchema } from "../lib/topic-chat/schema";
 
 const DDL = [
@@ -2732,6 +2733,7 @@ async function main() {
     await migrateAssistantSchema(sql);
     console.log(`[migrate] capture usage backfill: ${await backfillCaptureUsage(sql)} row(s).`);
     await migrateTopicChatSchema(sql);
+    await migrateSceneReleaseSchema(sql);
     await migrateVocabularySchema(sql);
     await migrateGrammarSchema(sql);
     // Before any content guard can fail the deploy — see lib/rls-lockdown.ts.

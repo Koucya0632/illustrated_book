@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import postgres from "postgres";
 import { creditConfig, CreditError } from "../lib/credits/policy";
@@ -11,6 +12,10 @@ import { localized, routeOf, sceneById } from "../lib/scene-walk/content";
 import type { WalkList, WalkState } from "../lib/scene-walk/contracts";
 import type { SceneWalkModel, WalkTurn, WalkTurnRequest } from "../lib/scene-walk/model";
 import { ModelFailure, type TopicChatModel } from "../lib/topic-chat/model";
+import { createSceneSource } from "../lib/scene-walk/scene-source";
+import type { RawScene } from "../lib/scenes/package";
+import { catalogFor, publishCatalog, rollback, saveDraft } from "../lib/scenes/releases";
+import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 import { createSceneWalkHandler, SCENE_WALK_PRICING, type SceneWalkAction } from "../lib/scene-walk/service";
 import { migrateTopicChatSchema } from "../lib/topic-chat/schema";
 import { createTopicChatHandler } from "../lib/topic-chat/service";
@@ -107,6 +112,9 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
     await migrateCreditSchema(sql);
     await migrateAssistantSchema(sql);
     await migrateTopicChatSchema(sql);
+    // Nothing released: every walk below plays the copy until a test releases something.
+    await sql.unsafe("DROP TABLE IF EXISTS scene_releases, scene_index");
+    await migrateSceneReleaseSchema(sql);
     const store = createTopicChatStore(sql);
 
     /** A fresh person, a scripted Moira and a wallet, and a way to call the API as them. */
@@ -117,6 +125,9 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       const wallet = fakeWallet(options.points ?? 100);
       const records: AssistantUsageRecord[] = [];
       const errors: unknown[] = [];
+      // Looks at the database every time, so a test need not wait a minute for a release.
+      let clock = 0;
+      const scenes = createSceneSource(sql, { now: () => (clock += 61_000) });
       const shared = {
         currentUserId: async () => userId,
         config: () => creditConfig({ AI_CREDITS_MODE: "live", AI_CREDITS_ENVIRONMENT: "sandbox" }),
@@ -129,6 +140,7 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       };
       const handle = createSceneWalkHandler({
         ...shared, model: () => control.model, hasLifetime: async () => options.lifetime ?? false,
+        scenes: () => scenes,
       });
       const topicChat = createTopicChatHandler({
         ...shared, model: () => ({}) as TopicChatModel, loadTopic: async () => null, topicNames: async () => new Map(),
@@ -292,13 +304,104 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.deepEqual(after.json.walks.map(w => w.id), [started.json.walk.id]);
     });
 
-    await t.test("an older app revision plays the server copy", async () => {
+    await t.test("before anything is released, the server copy is walked at its own version only", async () => {
       const h = await harness();
-      const started = await h.start({ sceneRevision: 99 });
+      const started = await h.start({ sceneRevision: konbini.revision });
       assert.equal(started.status, 200);
       const row = await store.chat(h.userId, started.json.walk.id);
-      assert.equal(row!.sceneRevision, konbini.revision);
       assert.equal(row!.sceneRevision, 1);
+      const refused = await h.start({ sceneRevision: 99, fresh: true });
+      assert.equal(refused.status, 404);
+      assert.equal(refused.json.error, "scene_unavailable");
+    });
+
+    await t.test("released scenes", async t => {
+      const raw = JSON.parse(readFileSync("tests/fixtures/scenes/konbini-checkout.json", "utf8")) as RawScene;
+      const title = { "zh-Hant": "場面", "zh-Hans": "场面", en: "Scenes" };
+      /** Publishes konbini at `revision`, its first 問句 asked under a new id from the second one on. */
+      const release = async (revision: number, change: Partial<RawScene> = {}) => {
+        const text = JSON.stringify({ ...raw, revision, ...change });
+        const scene = JSON.parse(revision > 1 ? text.replaceAll("konbini-checkout.heat", `konbini-checkout.heat-${revision}`) : text) as RawScene;
+        const groups = [{ id: "konbini-cafe", title, scenes: [scene.id] }];
+        await saveDraft(sql, { packageVersion: 1, scene, media: [] }, groups);
+        await publishCatalog(sql, (await catalogFor(sql, "draft")).code!);
+      };
+      const revisionOf = async (userId: string, walkId: string) => (await store.chat(userId, walkId))!.sceneRevision;
+      t.beforeEach(async () => { await sql`DELETE FROM scene_releases`; });
+      t.after(async () => { await sql`DELETE FROM scene_releases`; });
+
+      await t.test("a walk keeps the version it began with while a new one is published", async () => {
+        const h = await harness();
+        await release(1);
+        const started = (await h.start()).json;
+        assert.equal(started.messages[0].ai!.line.text, "ask:konbini-checkout.heat");
+        await release(2);
+        const replied = await h.reply(started);
+        assert.equal(replied.status, 200);
+        assert.equal(h.lastAi(replied.json).ai!.line.text, "ask:konbini-checkout.bag");
+        assert.deepEqual(replied.json.recap, (await h.read(started.walk.id)).json.recap);
+        assert.equal(await revisionOf(h.userId, started.walk.id), 1);
+      });
+
+      await t.test("a new walk plays the version the app has", async () => {
+        await release(1);
+        await release(2);
+        for (const { has, plays } of [{ has: 1, plays: 1 }, { has: 2, plays: 2 }]) {
+          const h = await harness();
+          const started = (await h.start({ sceneRevision: has })).json;
+          assert.equal(await revisionOf(h.userId, started.walk.id), plays, `the app has ${has}`);
+          assert.equal(started.messages[0].ai!.line.text, plays === 1 ? "ask:konbini-checkout.heat" : "ask:konbini-checkout.heat-2");
+        }
+      });
+
+      await t.test("a version the server never had cannot be walked", async () => {
+        await release(1);
+        const h = await harness();
+        const refused = await h.start({ sceneRevision: 99 });
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
+        assert.equal(h.control.turns.length, 0);
+      });
+
+      await t.test("an app on a version that was just rolled back walks that version", async () => {
+        await release(1);
+        await release(2);
+        await rollback(sql, "konbini-checkout", async () => {});
+        const h = await harness();
+        const started = (await h.start({ sceneRevision: 2 })).json;
+        assert.equal(await revisionOf(h.userId, started.walk.id), 2);
+        assert.equal(started.messages[0].ai!.line.text, "ask:konbini-checkout.heat-2");
+      });
+
+      await t.test("a walk goes on after its scene is taken down; a new one cannot start", async () => {
+        await release(1);
+        const h = await harness();
+        const started = (await h.start()).json;
+        await rollback(sql, "konbini-checkout", async () => {});
+        const replied = await h.reply(started);
+        assert.equal(replied.status, 200);
+        assert.equal(h.lastAi(replied.json).ai!.line.text, "ask:konbini-checkout.bag");
+        const refused = await (await harness()).start();
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
+      });
+
+      await t.test("a scene that became a members' one is refused, whatever version the app names", async () => {
+        await release(1);
+        await release(2, { access: "lifetime" });
+        const refused = await (await harness()).start({ sceneRevision: 1 });
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
+        assert.equal((await (await harness({ lifetime: true })).start({ sceneRevision: 1 })).status, 200);
+      });
+
+      await t.test("an Australian scene cannot be walked", async () => {
+        await release(1, { destination: "australia" });
+        const h = await harness();
+        const refused = await h.start();
+        assert.equal(refused.status, 404);
+        assert.equal(refused.json.error, "scene_unavailable");
+      });
     });
 
     await t.test("a lifetime scene for a free account is scene_unavailable", async () => {

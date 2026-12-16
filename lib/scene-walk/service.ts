@@ -1,6 +1,7 @@
 // 走一遍's request handling — /api/scene-walk. Moira plays the other person in
-// a 場面 from the server's copy (./content); the app sends only the scene id, so
-// the paid endpoints cannot be made to write anything else.
+// a 場面 the server has released (./scene-source); the app sends only the scene
+// id and the version it has, so the paid endpoints cannot be made to write
+// anything else.
 //
 // It shares 主題對話's store, request-id rules and shell (../topic-chat/shell).
 // An answer that gets Moira's next line is the one paid step, priced by its
@@ -22,13 +23,14 @@ import {
   type ChatSession,
 } from "../topic-chat/shell";
 import type { ChatRow, MessageRow } from "../topic-chat/store";
-import { localized, partnerOf, routeOf, sceneById, type WalkRoute, type WalkScene } from "./content";
+import { localized, partnerOf, routeOf, type WalkRoute, type WalkScene } from "./content";
 import {
   walkEndInput, walkExpressInput, walkOpeningInput, walkReplyInput, walkStartInput, walkStopInput,
   type WalkList, type WalkMessage, type WalkState, type WalkSummary, type WalkTurnBody, type WalkUserBody,
 } from "./contracts";
 import type { SceneWalkModel, WalkTranscriptLine, WalkTurnRequest } from "./model";
 import { answeredTag, pickRoute, walkLedger, walkRecap } from "./progress";
+import type { SceneSource } from "./scene-source";
 
 export const SCENE_WALK_PRICING = { version: "scene-walk-2026-12", minPoints: 1, maxPoints: 5 } as const;
 
@@ -43,6 +45,7 @@ export interface SceneWalkDependencies extends Pick<TopicChatDependencies,
   "currentUserId" | "config" | "wallet" | "store" | "rateLimit" | "record" | "reportError" | "newId"> {
   enabled: () => boolean;
   model: () => SceneWalkModel;
+  scenes: () => SceneSource;
   hasLifetime: (userId: string) => Promise<boolean>;
 }
 
@@ -96,27 +99,27 @@ export function walkTranscript(messages: MessageRow[]): WalkTranscriptLine[] {
 
 type Play = { scene: WalkScene; route: WalkRoute };
 
-/**
- * The scene and route a walk plays in the server's copy; null once the copy no
- * longer has them. Such a walk cannot be read, is left out of the list, and an
- * active one gives way to a new walk on the next start.
- */
-function playOf(walk: ChatRow): Play | null {
-  const scene = sceneById(walk.topicId);
-  const route = scene && walk.sceneRoute ? routeOf(scene, walk.sceneRoute) : null;
-  return scene && route ? { scene, route } : null;
-}
-
-function playOrThrow(walk: ChatRow): Play {
-  const play = playOf(walk);
-  if (!play) throw new TopicChatError("scene_unavailable");
-  return play;
-}
-
 const uniqueViolation = (error: unknown) => (error as { code?: string } | null)?.code === "23505";
 
 export function createSceneWalkHandler(deps: SceneWalkDependencies) {
   const newId = deps.newId ?? randomUUID;
+
+  /**
+   * The scene and route a walk plays, in the version it began with; null once
+   * the server no longer has them. Such a walk cannot be read, is left out of
+   * the list, and an active one gives way to a new walk on the next start.
+   */
+  async function playOf(walk: ChatRow): Promise<Play | null> {
+    const scene = await deps.scenes().at(walk.topicId, walk.sceneRevision);
+    const route = scene && walk.sceneRoute ? routeOf(scene, walk.sceneRoute) : null;
+    return scene && route ? { scene, route } : null;
+  }
+
+  async function playOrThrow(walk: ChatRow): Promise<Play> {
+    const play = await playOf(walk);
+    if (!play) throw new TopicChatError("scene_unavailable");
+    return play;
+  }
 
   const offerOf = (available: number): ChatOffer =>
     ({ minPoints: SCENE_WALK_PRICING.minPoints, maxPoints: SCENE_WALK_PRICING.maxPoints, available });
@@ -140,7 +143,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
 
   async function state(s: ChatSession, walkId: string, uiLanguage: UiLanguage, available: number): Promise<WalkState> {
     const walk = await walkOrThrow(s, walkId);
-    const { scene, route } = playOrThrow(walk);
+    const { scene, route } = await playOrThrow(walk);
     const [messages, pending, assists] = await Promise.all([
       s.store.messages(walk.id, STATE_MESSAGES), s.store.pending(walk.id), s.store.assistsSinceAnswer(walk.id),
     ]);
@@ -202,7 +205,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     task: WalkTurnRequest["task"]) {
     let previous: MessageRow | undefined;
     const generated = await generate(s, requestId, async () => {
-      const { scene, route } = playOrThrow(walk);
+      const { scene, route } = await playOrThrow(walk);
       const messages = await s.store.messages(walk.id, STATE_MESSAGES);
       previous = latestAi(messages);
       return deps.model().turn({
@@ -257,10 +260,18 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     return { ...await state(s, walk.id, uiLanguage, s.balance.available), ...(openingError ? { openingError } : {}) };
   }
 
-  /** A scene this person may walk: in the server's copy, with a route, and a lifetime one only for lifetime members. */
-  async function sceneOrThrow(s: ChatSession, sceneId: string): Promise<WalkScene> {
-    const scene = sceneById(sceneId);
-    if (!scene || !scene.routes.length || (scene.access === "lifetime" && !await deps.hasLifetime(s.userId))) {
+  /**
+   * A scene this person may walk: released, in Japan (Moira walks in Japanese),
+   * with a route, and a lifetime one only for lifetime members. It is the
+   * version the app has, even one rolled back since, so both name the same
+   * 問句; one the server never had is refused. Who may open it is what the
+   * published version says.
+   */
+  async function sceneOrThrow(s: ChatSession, sceneId: string, revision: number): Promise<WalkScene> {
+    const scene = await deps.scenes().at(sceneId, revision);
+    const published = await deps.scenes().current(sceneId);
+    if (!scene || !published || scene.destination !== "japan" || !scene.routes.length
+      || (published.access === "lifetime" && !await deps.hasLifetime(s.userId))) {
       throw new TopicChatError("scene_unavailable");
     }
     return scene;
@@ -276,7 +287,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
   /**
    * Where a start lands: the walk this request id already started (a resend),
    * else the active walk on the scene unless a fresh one is asked for, the
-   * copy no longer has its route or its closing line has landed, else a new
+   * server no longer has its route or its closing line has landed, else a new
    * walk on the next route (which ends the active one). When another start on
    * the scene wins the one-active-walk index at the same moment, this one
    * lands on that walk too.
@@ -286,11 +297,10 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     const resent = await startedBy(s, input.requestId);
     if (resent) return resent;
     const active = input.fresh ? null : await s.store.activeSceneChat(s.userId, scene.id);
-    if (active && playOf(active) && !closedBy(latestAi(await s.store.messages(active.id, PROMPT_LINES)))) return active;
+    if (active && await playOf(active) && !closedBy(latestAi(await s.store.messages(active.id, PROMPT_LINES)))) return active;
     const walked = await s.store.sceneChats(s.userId, { sceneId: scene.id, limit: LIST_LIMIT });
     const route = pickRoute(scene, walked.flatMap(w => w.sceneRoute ? [{ routeId: w.sceneRoute, createdAt: w.createdAt }] : []));
     try {
-      // The app's revision is not asked for: an older app plays the server's copy, and the walk records which.
       return await s.store.createSceneChat({
         id: newId(), userId: s.userId, sceneId: scene.id, sceneRevision: scene.revision,
         routeId: route.id, entry: input.entry, requestId: input.requestId,
@@ -307,9 +317,10 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
     async list(request: Request, s: ChatSession) {
       const uiLanguage = uiLanguageOf(request);
       const walks = await s.store.sceneChats(s.userId, { limit: LIST_LIMIT });
+      const plays = await Promise.all(walks.map(playOf));
       const list: WalkList = {
-        walks: walks.flatMap(walk => {
-          const play = playOf(walk);
+        walks: walks.flatMap((walk, index) => {
+          const play = plays[index];
           return play ? [summary(walk, play, uiLanguage)] : [];
         }),
         offer: offerOf(s.balance.available),
@@ -319,7 +330,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
 
     async start(request: Request, s: ChatSession) {
       const input = await readBody(request, raw => walkStartInput.safeParse(raw));
-      const walk = await walkFor(s, await sceneOrThrow(s, input.sceneId), input);
+      const walk = await walkFor(s, await sceneOrThrow(s, input.sceneId, input.sceneRevision), input);
       return Response.json(await withOpening(s, walk, input.requestId, input.uiLanguage), { headers });
     },
 
@@ -377,7 +388,7 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
       }
       if (walk.status !== "active") throw new TopicChatError("chat_ended");
       if (await s.store.assistsSinceAnswer(walkId) >= TOPIC_CHAT_FREE_ASSISTS) throw new TopicChatError("assist_limit");
-      const { scene } = playOrThrow(walk);
+      const { scene } = await playOrThrow(walk);
       const messages = await s.store.messages(walkId, PROMPT_LINES);
       const begun = await beginTurn(s, walk, input.requestId, "express", latestAi(messages)?.id ?? null, { text: input.idea });
       if (begun !== "started") {

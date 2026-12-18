@@ -2,15 +2,16 @@
 // request and returns the user (or null).
 //
 // Also pipes the validated user.id to downstream route handlers via the
-// `x-user-id` request header (see `getUserIdFromHeaders` in
+// `x-user-id` request header (see `getCurrentUserId` in
 // `lib/current-user.ts`). This eliminates a duplicate
 // `supabase.auth.getUser()` call inside every authenticated route handler
 // — that call is ~170-645ms against Supabase auth, and the original log
 // showed it running twice per request (middleware + route).
 //
-// SECURITY: we deliberately strip any incoming `x-user-id` before
-// trusting it, so a client can't smuggle in a forged identity for routes
-// that read this header.
+// SECURITY: the id goes out with an HMAC proof (`lib/supabase/user-id-header.ts`),
+// and route handlers ignore an id without one. Stripping the client's copy
+// here is not enough: requests that the proxy matcher skips never reach
+// this function.
 //
 // MOBILE: native clients (iOS / Android) send
 //   Authorization: Bearer <supabase_access_token>
@@ -21,13 +22,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { createClient as createSupabaseAdminClient } from "@supabase/supabase-js";
 import { NextRequest, NextResponse } from "next/server";
+import { clearUserId, stampUserId } from "./user-id-header";
 
-export const USER_ID_HEADER = "x-user-id";
+export { USER_ID_HEADER } from "./user-id-header";
 
 export async function updateSupabaseSession(req: NextRequest) {
   // Drop any client-supplied value FIRST; we re-set it below only after
   // supabase has validated the JWT against its auth server.
-  req.headers.delete(USER_ID_HEADER);
+  clearUserId(req.headers);
 
   // ─── Bearer path (mobile clients) ───────────────────────────────────
   // If Authorization: Bearer <token> is present, validate via service-role
@@ -43,7 +45,7 @@ export async function updateSupabaseSession(req: NextRequest) {
     );
     const { data, error } = await admin.auth.getUser(bearer);
     if (data?.user && !error) {
-      req.headers.set(USER_ID_HEADER, data.user.id);
+      await stampUserId(req.headers, data.user.id);
       return {
         response: NextResponse.next({ request: req }),
         user: data.user,
@@ -86,7 +88,7 @@ export async function updateSupabaseSession(req: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (user) {
-    req.headers.set(USER_ID_HEADER, user.id);
+    await stampUserId(req.headers, user.id);
     // Rebuild the response so the new request header propagates to the
     // route handler. Preserve any cookies the supabase client set above.
     const passthrough = NextResponse.next({ request: req });

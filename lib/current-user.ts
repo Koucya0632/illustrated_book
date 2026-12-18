@@ -13,7 +13,7 @@ import {
   type ProfileRow,
 } from "./users-db";
 import { publicAvatar } from "./avatars";
-import { USER_ID_HEADER } from "./supabase/middleware";
+import { resolveUserId } from "./supabase/user-id-header";
 
 export interface CurrentUser {
   id: string;          // UUID
@@ -43,27 +43,27 @@ function toCurrent(p: ProfileRow): CurrentUser {
  * route handler, action) automatically picks up both auth paths:
  *
  *   - cookie path (web): middleware's `updateSupabaseSession` validates the
- *     session cookie and stamps `x-user-id`
+ *     session cookie and stamps `x-user-id` with its HMAC proof
  *   - Bearer path (mobile): same middleware validates `Authorization: Bearer`
- *     via service-role admin client and stamps `x-user-id`
+ *     via service-role admin client and stamps `x-user-id` with its proof
  *
- * Falls back to a fresh `supabase.auth.getUser()` if the header is missing —
- * covers server components that bypassed the middleware matcher, local dev
- * edge cases, or future middleware refactors that stop setting the header.
+ * Falls back to a fresh `supabase.auth.getUser()` when the header is missing
+ * or its proof does not match. That covers requests that bypassed the
+ * middleware matcher, where any `x-user-id` came from the client.
  */
 // Wrapped in React `cache()` so multiple call sites within a single
 // request (route handler + getProfile join + middleware-ish helpers)
 // dedupe to one lookup. The cache scope is per request, so different
 // requests still resolve independently.
-export const getCurrentUserId = cache(async (): Promise<string | null> => {
-  const headerId = (await headers()).get(USER_ID_HEADER);
-  if (headerId) return headerId;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user?.id ?? null;
-});
+export const getCurrentUserId = cache(async (): Promise<string | null> =>
+  resolveUserId(await headers(), async () => {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return user?.id ?? null;
+  }),
+);
 
 /**
  * Deprecated alias kept for backwards compat with hot-path call sites.

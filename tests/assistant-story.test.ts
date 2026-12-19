@@ -298,6 +298,7 @@ function setup(options: Options = {}) {
   const written: StoryModelRequest[] = [];
   const charges: Array<{ key: string; points: number }> = [];
   const records: AssistantUsageRecord[] = [];
+  const kept = new Map<string, { body: Record<string, unknown>; charged: number }>();
   let available = options.available ?? 100;
   const handler = createStoryHandler({
     currentUserId: async () => "server-user",
@@ -333,6 +334,12 @@ function setup(options: Options = {}) {
       return { story: reply, usage: options.usage ?? { inputTokens: 1800, outputTokens: 1000 } };
     },
     record: async entry => { records.push(entry); },
+    results: {
+      find: async (_account, feature, requestId) => kept.get(`${feature}:${requestId}`) ?? null,
+      save: async (_account, feature, requestId, result) => {
+        if (!kept.has(`${feature}:${requestId}`)) kept.set(`${feature}:${requestId}`, result);
+      },
+    },
     reportError: () => {},
   });
   return { handler, written, charges, records };
@@ -497,6 +504,18 @@ test("a streamed story sends its opening, each segment, then the whole story and
   assert.equal(done.story.segments.length, 2);
   assert.equal(done.charged, 3);
   assert.equal(done.available, 97);
+  assert.equal(charges.length, 1);
+});
+
+test("a streamed story resent under the same request id gets the same story back, not a new one", async () => {
+  const { handler, written, charges } = setup();
+  const requestId = randomUUID();
+  const first = await lines(await handler(streamed({ requestId }), "write"));
+  const again = await lines(await handler(streamed({ requestId }), "write"));
+  assert.deepEqual(again.map(line => line.type), ["done"]);
+  assert.deepEqual(again[0].story, first[first.length - 1].story);
+  assert.equal(again[0].charged, first[first.length - 1].charged);
+  assert.equal(written.length, 1);
   assert.equal(charges.length, 1);
 });
 

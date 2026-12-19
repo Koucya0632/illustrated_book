@@ -10,6 +10,7 @@ import type { CreditAccount, CreditBalance, CreditTransaction } from "../credits
 import { readLimitedJson, RequestBodyTooLargeError } from "../request-body";
 import { AssistantError, type AssistantErrorCode } from "./contracts";
 import type { AssistantUsage } from "./pricing";
+import type { AssistantResults, KeptResult } from "./results";
 import type { AssistantUsageRecord } from "./usage";
 
 interface Wallet {
@@ -28,6 +29,11 @@ export interface PaidDependencies {
   rateLimit: (userId: string) => Promise<void>;
   /** One row per result the model produced: its tokens against the points charged. */
   record: (entry: AssistantUsageRecord) => Promise<void>;
+  /**
+   * Results that were charged, by request id. The charge is idempotent under
+   * the id, so a resend must get the kept result back rather than a new run.
+   */
+  results: AssistantResults;
   reportError: (error?: unknown) => void;
 }
 
@@ -117,6 +123,17 @@ function errorStatus(code: AssistantErrorCode): number {
 export function createPaidHandler<Body extends { requestId: string }>(deps: PaidDependencies, step: PaidStep<Body>) {
   const pricing = step.pricing;
 
+  /** A result already paid for, answered the way the caller asked: whole, or as one `done` line. */
+  function replay(request: Request, kept: KeptResult, available: number): Response {
+    const done = { ...kept.body, charged: kept.charged, available, ...pricing };
+    if (step.streams && wantsStream(request)) {
+      return new Response(`${JSON.stringify({ type: "done", ...done })}\n`, {
+        headers: { ...headers, "Content-Type": NDJSON },
+      });
+    }
+    return Response.json(done, { headers });
+  }
+
   /**
    * The same run, answered a line of JSON at a time: each piece the step
    * emits, then `done` with the whole result and its price, or `error`.
@@ -202,6 +219,12 @@ export function createPaidHandler<Body extends { requestId: string }>(deps: Paid
       }
 
       const body = await input(request, step);
+      // A resend of a request that was charged — a retry after a lost answer, or
+      // anyone reusing the id — gets that result back. Running the model again
+      // would hand out a new result for nothing, since the charge is not repeated.
+      // Before the balance and rate checks: the result is already paid for.
+      const kept = await deps.results.find(account, step.feature, body.requestId);
+      if (kept) return replay(request, kept, balance.available);
       if (balance.reconciliationRequired) throw new CreditError("credits_reconciliation_required");
       // The ceiling, not the floor: a result must never cost more than the
       // person was holding when they asked.
@@ -226,6 +249,15 @@ export function createPaidHandler<Body extends { requestId: string }>(deps: Paid
             // id that priced differently was already charged the first time.
             if (!(error instanceof CreditError) ||
                 !["insufficient_credits", "idempotency_conflict"].includes(error.code)) throw error;
+          }
+        }
+        // Kept for resends. Like the usage row, a failed write is reported and
+        // the response still goes out.
+        if (!("failed" in produced) && charged > 0) {
+          try {
+            await deps.results.save(account, step.feature, body.requestId, { body: produced.body, charged });
+          } catch (error) {
+            deps.reportError(error);
           }
         }
         // Bookkeeping, not part of the result: a failed write is reported and

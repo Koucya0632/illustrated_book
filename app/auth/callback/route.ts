@@ -2,6 +2,7 @@
 // we exchange the code for a session cookie and bounce the user onward.
 
 import { NextResponse } from "next/server";
+import { safeNextPath } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
@@ -9,7 +10,7 @@ export const runtime = "nodejs";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const code = url.searchParams.get("code");
-  const next = url.searchParams.get("next") || "/me";
+  const next = safeNextPath(url.searchParams.get("next"), "/me");
 
   if (!code) {
     return NextResponse.redirect(new URL("/signin?error=missing_code", req.url));
@@ -23,7 +24,5 @@ export async function GET(req: Request) {
     return NextResponse.redirect(errUrl);
   }
 
-  // Validate `next` is a same-origin path.
-  const dest = next.startsWith("/") && !next.startsWith("//") ? next : "/me";
-  return NextResponse.redirect(new URL(dest, req.url));
+  return NextResponse.redirect(new URL(next, req.url));
 }

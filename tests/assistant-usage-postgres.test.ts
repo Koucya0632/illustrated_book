@@ -4,6 +4,7 @@ import test from "node:test";
 import postgres from "postgres";
 import { migrateCreditSchema } from "../lib/credits/schema";
 import { ASSISTANT_TABLES, migrateAssistantSchema } from "../lib/assistant/schema";
+import { createAssistantResults } from "../lib/assistant/results";
 import { createAssistantUsageLog } from "../lib/assistant/usage";
 import { realisedMarkupReport } from "../lib/credits/markup-report";
 
@@ -119,7 +120,32 @@ test("assistant usage against isolated PostgreSQL", { skip: !databaseUrl }, asyn
       assert.ok(Math.abs(report.assistantMonthCostUsd - 0.0399) < 1e-9);
     });
 
-    await t.test("the table is closed to clients", async () => {
+    await t.test("a charged result is kept once per request id, read only by its account, and goes with it", async () => {
+      const results = createAssistantResults(sql, () => at);
+      const owner = randomUUID(), other = randomUUID();
+      for (const id of [owner, other]) {
+        await sql`INSERT INTO auth.users (id) VALUES (${id})`;
+        await sql`INSERT INTO credit_accounts (user_id, environment) VALUES (${id}, 'sandbox')`;
+      }
+      const mine = { userId: owner, environment: "sandbox" as const };
+      const theirs = { userId: other, environment: "sandbox" as const };
+      const requestId = randomUUID();
+      const story = { story: { title: "買東西", segments: [{ text: "りんごを三つ買います。" }] } };
+      assert.equal(await results.find(mine, "story", requestId), null);
+      await results.save(mine, "story", requestId, { body: story, charged: 3 });
+      // A second result under the same id never replaces the one that was paid for.
+      await results.save(mine, "story", requestId, { body: { story: "another" }, charged: 9 });
+      assert.deepEqual(await results.find(mine, "story", requestId), { body: story, charged: 3 });
+      assert.deepEqual(await results.find(mine, "story", requestId.toUpperCase()), { body: story, charged: 3 });
+      assert.equal(await results.find(theirs, "story", requestId), null);
+      assert.equal(await results.find(mine, "ask", requestId), null);
+      // The person's own content: it goes when the account does.
+      await sql`DELETE FROM auth.users WHERE id = ${owner}`;
+      const [left] = await sql`SELECT count(*)::int AS n FROM assistant_results WHERE request_id = ${requestId}`;
+      assert.equal(left.n, 0);
+    });
+
+    await t.test("the tables are closed to clients", async () => {
       const tables = await sql`SELECT relname, relrowsecurity FROM pg_class WHERE relname = ANY(${[...ASSISTANT_TABLES]})`;
       assert.equal(tables.length, ASSISTANT_TABLES.length);
       assert.ok(tables.every(table => table.relrowsecurity));

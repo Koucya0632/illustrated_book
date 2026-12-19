@@ -15,7 +15,7 @@ import { onlyIf } from "../ddl";
  */
 const FEATURES = ["ask", "story", "chat", "vocabulary", "grammar", "capture"];
 const KEEP_ON_DELETE = "FOREIGN KEY (user_id, environment) REFERENCES credit_accounts ON DELETE SET NULL (user_id)";
-export const ASSISTANT_TABLES = ["assistant_usage"] as const;
+export const ASSISTANT_TABLES = ["assistant_usage", "assistant_results"] as const;
 export const ASSISTANT_DDL = [
   `CREATE TABLE IF NOT EXISTS assistant_usage (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -56,6 +56,20 @@ export const ASSISTANT_DDL = [
   `CREATE UNIQUE INDEX IF NOT EXISTS assistant_usage_capture_idx ON assistant_usage(request_id) WHERE feature = 'capture'`,
   `CREATE INDEX IF NOT EXISTS assistant_usage_time_idx ON assistant_usage(environment, created_at)`,
   `CREATE INDEX IF NOT EXISTS assistant_usage_user_idx ON assistant_usage(user_id, environment, created_at)`,
+  // A charged result, kept so that a resend under the same request id gets it
+  // back instead of a new run that the idempotent charge would not bill. It is
+  // the person's own content, so it goes with the account.
+  `CREATE TABLE IF NOT EXISTS assistant_results (
+    user_id UUID NOT NULL,
+    environment TEXT NOT NULL,
+    feature TEXT NOT NULL,
+    request_id UUID NOT NULL,
+    body JSONB NOT NULL,
+    points_charged INT NOT NULL CHECK (points_charged >= 0),
+    created_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (user_id, environment, feature, request_id),
+    FOREIGN KEY (user_id, environment) REFERENCES credit_accounts ON DELETE CASCADE
+  )`,
   ...ASSISTANT_TABLES.map(table => onlyIf(`NOT (SELECT relrowsecurity FROM pg_class WHERE oid = '${table}'::regclass)`,
     `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`)),
 ] as const;

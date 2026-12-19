@@ -13,6 +13,7 @@ import { AssistantError } from "./contracts";
 import type { PaidDependencies } from "./paid";
 import { createStoryHandler } from "./story/http";
 import { createStoryModel, type StoryWord } from "./story/model";
+import { createAssistantResults } from "./results";
 import { createAssistantUsageLog } from "./usage";
 
 /** Off unless switched on and given a key — a deploy without either answers 404. */
@@ -49,6 +50,10 @@ const shared: Omit<PaidDependencies, "rateLimit" | "reportError"> = {
   enabled,
   wallet: () => createCreditWallet(sqlOrThrow()),
   record: entry => createAssistantUsageLog(sqlOrThrow())(entry),
+  results: {
+    find: (account, feature, requestId) => createAssistantResults(sqlOrThrow()).find(account, feature, requestId),
+    save: (account, feature, requestId, result) => createAssistantResults(sqlOrThrow()).save(account, feature, requestId, result),
+  },
 };
 
 export const handleStoryRequest = createStoryHandler({

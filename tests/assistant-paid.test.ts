@@ -53,7 +53,7 @@ interface Reply { answer: string; inScope: boolean; usage: { inputTokens: number
 interface Options {
   user?: string | null; mode?: string; enabled?: boolean; available?: number; enrolled?: boolean;
   reply?: Partial<Reply>; askFails?: Error; limited?: boolean; chargeFails?: CreditError;
-  reconciliation?: boolean; recordFails?: boolean;
+  reconciliation?: boolean; recordFails?: boolean; saveFails?: boolean;
 }
 
 interface Body { requestId: string; question: string }
@@ -72,6 +72,8 @@ function setup(options: Options = {}) {
   const asked: Body[] = [];
   const charges: Array<{ key: string; points: number }> = [];
   const records: AssistantUsageRecord[] = [];
+  const kept = new Map<string, { body: Record<string, unknown>; charged: number }>();
+  const errors: unknown[] = [];
   let available = options.available ?? 100;
   const handler = createPaidHandler<Body>({
     currentUserId: async () => options.user === undefined ? "server-user" : options.user,
@@ -103,7 +105,14 @@ function setup(options: Options = {}) {
       if (options.recordFails) throw new Error("private database details");
       records.push(entry);
     },
-    reportError: () => {},
+    results: {
+      find: async (_account, feature, requestId) => kept.get(`${feature}:${requestId}`) ?? null,
+      save: async (_account, feature, requestId, result) => {
+        if (options.saveFails) throw new Error("private database details");
+        if (!kept.has(`${feature}:${requestId}`)) kept.set(`${feature}:${requestId}`, result);
+      },
+    },
+    reportError: error => { errors.push(error); },
   }, {
     feature: "story",
     pricingVersion: "test-pricing",
@@ -111,6 +120,7 @@ function setup(options: Options = {}) {
     maxBodyBytes: 4096,
     parse,
     chargeKey: requestId => `test:${requestId}`,
+    streams: true,
     produce: async body => {
       asked.push(body);
       if (options.askFails) throw options.askFails;
@@ -121,7 +131,7 @@ function setup(options: Options = {}) {
       };
     },
   });
-  return { handler, asked, charges, records };
+  return { handler, asked, charges, records, kept, errors };
 }
 
 const question = (data: Record<string, unknown> = {}, headers: Record<string, string> = {}) =>
@@ -269,4 +279,69 @@ test("a cross-site question is refused", async () => {
   assert.equal((await handler(question({}, { "sec-fetch-site": "cross-site" }), "run")).status, 403);
   assert.equal((await handler(question({}, { origin: "https://evil.test" }), "run")).status, 403);
   assert.equal(asked.length, 0);
+});
+
+// --- resends --------------------------------------------------------------
+// The charge is idempotent under the request id, so a resend must not run the
+// model again: it gets back the result that was paid for.
+
+test("a resend of a charged request gets the same result back without asking the model again", async () => {
+  const { handler, asked, charges, records } = setup({ available: 100 });
+  const requestId = randomUUID();
+  const first = await (await handler(question({ requestId }), "run")).json();
+  const again = await handler(question({ requestId }), "run");
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), first);
+  assert.equal(asked.length, 1);
+  assert.equal(charges.length, 1);
+  assert.equal(records.length, 1);
+});
+
+test("a resend that asks for a stream gets the kept result as one done line", async () => {
+  const { handler, asked } = setup({ available: 100 });
+  const requestId = randomUUID();
+  await handler(question({ requestId }), "run");
+  const again = await handler(question({ requestId }, { accept: "application/x-ndjson" }), "run");
+  assert.equal(again.status, 200);
+  assert.equal(again.headers.get("content-type"), "application/x-ndjson");
+  const lines = (await again.text()).trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(lines, [{
+    type: "done", answer: "答案", inScope: true, charged: 2, available: 98, minPoints: 1, maxPoints: 5,
+  }]);
+  assert.equal(asked.length, 1);
+});
+
+test("a resend of a paid result is answered even when the balance has since dropped below the ceiling", async () => {
+  const { handler, asked } = setup({ available: 6 });
+  const requestId = randomUUID();
+  assert.equal((await handler(question({ requestId }), "run")).status, 200);
+  const again = await handler(question({ requestId }), "run");
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).available, 4);
+  assert.equal(asked.length, 1);
+});
+
+test("a result that was not charged is not kept, so a resend asks again", async () => {
+  const { handler, asked, kept } = setup({ reply: { inScope: false } });
+  const requestId = randomUUID();
+  await handler(question({ requestId }), "run");
+  await handler(question({ requestId }), "run");
+  assert.equal(asked.length, 2);
+  assert.equal(kept.size, 0);
+});
+
+test("a different request id is a new request", async () => {
+  const { handler, asked, charges } = setup({ available: 100 });
+  await handler(question(), "run");
+  await handler(question(), "run");
+  assert.equal(asked.length, 2);
+  assert.equal(charges.length, 2);
+});
+
+test("a failed save is reported and does not take the answer away", async () => {
+  const { handler, errors } = setup({ saveFails: true });
+  const response = await handler(question(), "run");
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).answer, "答案");
+  assert.equal(errors.length, 1);
 });

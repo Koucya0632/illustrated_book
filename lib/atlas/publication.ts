@@ -137,6 +137,26 @@ export async function mirrorPublicSpot(tx: Tx, itemId: string): Promise<void> {
   `;
 }
 
+/**
+ * A re-confirm makes a live card a different word (lib/atlas/item-writes.ts),
+ * and 物見 showed what was approved for the old one. So the card comes off 物見
+ * the way 取消公開 takes it off, inside the confirm's transaction, and its
+ * author submits it again through the gate. The public image object stays in
+ * storage: it is the same, already approved photo.
+ *
+ * Anything not live keeps its status: a card in review is decided on what it
+ * says now, and a takedown is final.
+ */
+export async function withdrawRenamedItem(tx: Tx, itemId: string): Promise<void> {
+  const [item] = await tx<{ id: string }[]>`
+    UPDATE user_atlas_items
+    SET review_status = 'withdrawn', visibility = 'private', spot_shared = false, updated_at = now()
+    WHERE id = ${itemId}::uuid AND review_status = 'approved'
+    RETURNING id
+  `;
+  if (item) await hidePublicRow(tx, itemId, { status: "withdrawn", clearImage: true, clearSpot: true });
+}
+
 /** Hide an item's public row. Returns the public image path it had. */
 async function hidePublicRow(
   tx: Tx,

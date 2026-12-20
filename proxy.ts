@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ADMIN_COOKIE, verifyAdminToken } from "@/lib/auth";
 import { updateSupabaseSession } from "@/lib/supabase/middleware";
 import { isHiddenRoute } from "@/lib/features";
+import { isCrossOriginWrite } from "@/lib/http/cross-origin-write";
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -10,10 +11,14 @@ export async function proxy(req: NextRequest) {
   if (pathname === "/api/health") return NextResponse.next();
 
   // Admin tree: keep our existing single-password gate (admin auth is
-  // separate from Supabase user auth, per project decision).
+  // separate from Supabase user auth, per project decision). A write must also
+  // come from this origin: the cookie rides along from any same-site page.
   if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
     const token = req.cookies.get(ADMIN_COOKIE)?.value;
     const ok = await verifyAdminToken(token);
+    if (ok && isCrossOriginWrite(req)) {
+      return NextResponse.json({ error: "forbidden" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+    }
     if (ok) return NextResponse.next();
     if (pathname.startsWith("/api/")) {
       if (pathname === "/api/admin/database-target-diagnostic") {
@@ -40,8 +45,11 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   // Match everything except static files / Next internals; the Supabase docs
-  // recommend running on most requests so token refresh is reliable.
+  // recommend running on most requests so token refresh is reliable. The admin
+  // gate runs on every admin path, one that ends like an image included.
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/admin/:path*",
+    "/api/admin/:path*",
   ],
 };

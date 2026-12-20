@@ -288,22 +288,22 @@ export function createSceneWalkHandler(deps: SceneWalkDependencies) {
    * Where a start lands: the walk this request id already started (a resend),
    * else the active walk on the scene unless a fresh one is asked for, the
    * server no longer has its route or its closing line has landed, else a new
-   * walk on the next route (which ends the active one). When another start on
-   * the scene wins the one-active-walk index at the same moment, this one
-   * lands on that walk too.
+   * walk on the next route (which ends the active one). A walk another start
+   * made after this one looked wins the one-active-walk index, and this one
+   * lands on it too: a start only ends the walk it saw.
    */
   async function walkFor(s: ChatSession, scene: WalkScene,
     input: { requestId: string; entry: "done" | "detail" | "again"; fresh: boolean }): Promise<ChatRow> {
     const resent = await startedBy(s, input.requestId);
     if (resent) return resent;
-    const active = input.fresh ? null : await s.store.activeSceneChat(s.userId, scene.id);
-    if (active && await playOf(active) && !closedBy(latestAi(await s.store.messages(active.id, PROMPT_LINES)))) return active;
+    const active = await s.store.activeSceneChat(s.userId, scene.id);
+    if (active && !input.fresh && await playOf(active) && !closedBy(latestAi(await s.store.messages(active.id, PROMPT_LINES)))) return active;
     const walked = await s.store.sceneChats(s.userId, { sceneId: scene.id, limit: LIST_LIMIT });
     const route = pickRoute(scene, walked.flatMap(w => w.sceneRoute ? [{ routeId: w.sceneRoute, createdAt: w.createdAt }] : []));
     try {
       return await s.store.createSceneChat({
         id: newId(), userId: s.userId, sceneId: scene.id, sceneRevision: scene.revision,
-        routeId: route.id, entry: input.entry, requestId: input.requestId,
+        routeId: route.id, entry: input.entry, requestId: input.requestId, replaces: active?.id ?? null,
       });
     } catch (error) {
       if (!uniqueViolation(error)) throw error;

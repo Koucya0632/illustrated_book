@@ -105,9 +105,11 @@ function fakeWallet(start: number) {
   };
 }
 
+/** A start that ends the walk it sees on the scene, as the scene walk service does. */
 async function walk(store: ReturnType<typeof createTopicChatStore>, userId: string, sceneId: string) {
   return store.createSceneChat({
     id: randomUUID(), userId, sceneId, sceneRevision: 1, routeId: "route-1", entry: "done", requestId: randomUUID(),
+    replaces: (await store.activeSceneChat(userId, sceneId))?.id ?? null,
   });
 }
 
@@ -546,9 +548,14 @@ test("topic chat against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.deepEqual((await store.sceneChats(h.userId, { sceneId: "konbini-checkout", limit: 10 })).map(c => c.id), [w2.id, w.id]);
       // A resend of the same request returns the same walk.
       const requestId = randomUUID();
-      const input = { id: randomUUID(), userId: h.userId, sceneId: "station-ticket", sceneRevision: 1, routeId: "r1", entry: "done" as const, requestId };
+      const input = { id: randomUUID(), userId: h.userId, sceneId: "station-ticket", sceneRevision: 1, routeId: "r1", entry: "done" as const, requestId, replaces: other.id };
       const first = await store.createSceneChat(input);
       assert.equal((await store.createSceneChat({ ...input, id: randomUUID() })).id, first.id);
+      // A start that saw no walk, or an older one, never ends the walk that is active now.
+      for (const replaces of [null, other.id]) {
+        await assert.rejects(store.createSceneChat({ ...input, id: randomUUID(), requestId: randomUUID(), replaces }), { code: "23505" });
+      }
+      assert.equal((await store.activeSceneChat(h.userId, "station-ticket"))!.id, first.id);
     });
 
     await t.test("the schema migrates twice and drops the old index", async () => {

@@ -19,7 +19,7 @@ import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 import { createSceneWalkHandler, SCENE_WALK_PRICING, type SceneWalkAction } from "../lib/scene-walk/service";
 import { migrateTopicChatSchema } from "../lib/topic-chat/schema";
 import { createTopicChatHandler } from "../lib/topic-chat/service";
-import { createTopicChatStore } from "../lib/topic-chat/store";
+import { createTopicChatStore, type TopicChatStore } from "../lib/topic-chat/store";
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
@@ -118,7 +118,7 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
     const store = createTopicChatStore(sql);
 
     /** A fresh person, a scripted Moira and a wallet, and a way to call the API as them. */
-    async function harness(options: { points?: number; lifetime?: boolean } = {}) {
+    async function harness(options: { points?: number; lifetime?: boolean; store?: TopicChatStore } = {}) {
       const userId = randomUUID();
       await sql`INSERT INTO auth.users (id) VALUES (${userId})`;
       const control = scriptedModel();
@@ -133,7 +133,7 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
         config: () => creditConfig({ AI_CREDITS_MODE: "live", AI_CREDITS_ENVIRONMENT: "sandbox" }),
         enabled: () => true,
         wallet: () => wallet.wallet,
-        store: () => store,
+        store: () => options.store ?? store,
         rateLimit: async () => {},
         record: async (entry: AssistantUsageRecord) => { records.push(entry); },
         reportError: (error?: unknown) => { errors.push(error); },
@@ -247,6 +247,47 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       assert.deepEqual(h.errors, []);
     });
 
+    await t.test("a start lands on a walk another start made after it looked, and never ends it", async () => {
+      // The held start reads the scene's walks, then waits there until the other start has made its walk.
+      let hold: { reached: () => void; release: Promise<void> } | null = null;
+      const slow: TopicChatStore = {
+        ...store,
+        async sceneChats(userId, options) {
+          const rows = await store.sceneChats(userId, options);
+          const held = hold;
+          hold = null;
+          if (held) {
+            held.reached();
+            await held.release;
+          }
+          return rows;
+        },
+      };
+      async function race<T>(start: () => Promise<T>): Promise<[T, T]> {
+        let release!: () => void;
+        const reached = new Promise<void>(resolve => {
+          hold = { reached: resolve, release: new Promise<void>(done => { release = done; }) };
+        });
+        const late = start();
+        await reached;
+        const early = await start();
+        release();
+        return [early, await late];
+      }
+      const h = await harness({ store: slow });
+      const [a, b] = await race(() => h.start());
+      assert.deepEqual([a.status, b.status], [200, 200]);
+      assert.equal(b.json.walk.id, a.json.walk.id);
+      assert.equal((await store.activeSceneChat(h.userId, "konbini-checkout"))!.id, a.json.walk.id);
+      // 再走一次 twice: both looked at the walk above; the late one lands on the walk the early one made.
+      const [c, d] = await race(() => h.start({ fresh: true }));
+      assert.deepEqual([c.status, d.status], [200, 200]);
+      assert.notEqual(c.json.walk.id, a.json.walk.id);
+      assert.equal(d.json.walk.id, c.json.walk.id);
+      assert.equal((await store.activeSceneChat(h.userId, "konbini-checkout"))!.id, c.json.walk.id);
+      assert.deepEqual(h.errors, []);
+    });
+
     await t.test("a start request id already used by a topic chat is not taken for a walk", async () => {
       const h = await harness();
       const requestId = randomUUID();
@@ -285,6 +326,7 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       await sql`UPDATE topic_chats SET scene_route = 'gone' WHERE id = ${stale}`;
       const orphan = await store.createSceneChat({
         id: randomUUID(), userId: h.userId, sceneId: "gone-scene", sceneRevision: 1, routeId: "main", entry: "done", requestId: randomUUID(),
+        replaces: null,
       });
       const list = await h.call("GET", "/api/scene-walk?uiLanguage=zh-Hant", { action: "list" });
       assert.equal(list.status, 200);

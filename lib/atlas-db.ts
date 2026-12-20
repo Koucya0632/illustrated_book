@@ -29,6 +29,7 @@ import {
   type AtlasCollectionAddRefusal,
 } from "./atlas/collection-membership";
 import { atlasContainsPattern } from "./atlas/public-query";
+import { collectionCoverPath } from "./atlas/collection-cover";
 import type { ReportReason, ReportTarget } from "./atlas/report-reasons";
 
 function requireSql() {
@@ -2017,12 +2018,7 @@ const collectionCardSelect = (sql: ReturnType<typeof requireSql>) => sql`
     WHERE ci.collection_id = c.id) AS item_count,
   (SELECT count(*)::int FROM atlas_collection_saves cs
     WHERE cs.collection_id = c.id) AS save_count,
-  COALESCE(
-    cover.image_public_path,
-    (SELECT pi.image_public_path FROM atlas_collection_items ci
-       JOIN atlas_public_items pi ON pi.id = ci.public_item_id
-      WHERE ci.collection_id = c.id ORDER BY ci.position ASC LIMIT 1)
-  ) AS cover_image_path
+  ${collectionCoverPath(sql)} AS cover_image_path
 `;
 
 // MARK: - Collections: author-side CRUD
@@ -2310,12 +2306,7 @@ export async function listMyAtlasCollections(ownerUserId: string): Promise<Atlas
   return sql<AtlasMyCollectionRow[]>`
     SELECT c.*,
       (SELECT count(*)::int FROM atlas_collection_items ci WHERE ci.collection_id = c.id) AS item_count,
-      COALESCE(
-        cover.image_public_path,
-        (SELECT pi.image_public_path FROM atlas_collection_items ci
-           JOIN atlas_public_items pi ON pi.id = ci.public_item_id
-          WHERE ci.collection_id = c.id ORDER BY ci.position ASC LIMIT 1)
-      ) AS cover_image_path
+      ${collectionCoverPath(sql)} AS cover_image_path
     FROM atlas_collections c
     LEFT JOIN atlas_public_items cover ON cover.id = c.cover_public_item_id
     WHERE c.owner_user_id = ${ownerUserId}::uuid
@@ -2787,12 +2778,7 @@ export async function listAtlasCollectionReviewItems(
     SELECT c.*,
       pr.username AS author_username,
       (SELECT count(*)::int FROM atlas_collection_items ci WHERE ci.collection_id = c.id) AS item_count,
-      COALESCE(
-        cover.image_public_path,
-        (SELECT pi.image_public_path FROM atlas_collection_items ci
-           JOIN atlas_public_items pi ON pi.id = ci.public_item_id
-          WHERE ci.collection_id = c.id ORDER BY ci.position ASC LIMIT 1)
-      ) AS cover_image_path
+      ${collectionCoverPath(sql)} AS cover_image_path
     FROM atlas_collections c
     LEFT JOIN profiles pr ON pr.id = c.owner_user_id
     LEFT JOIN atlas_public_items cover ON cover.id = c.cover_public_item_id

@@ -126,10 +126,15 @@ export interface TopicChatStore {
   endChat(userId: string, chatId: string): Promise<ChatRow | null>;
   /** `kind` keeps one kind from deleting the other's chats. */
   deleteChat(userId: string, chatId: string, kind: ChatKind): Promise<boolean>;
-  /** Starts a 走一遍 and ends the one active on that scene. A resend of the same request id returns the chat it made. */
+  /**
+   * Starts a 走一遍 and ends `replaces`, the walk the caller saw active on that scene (null: it saw none).
+   * A walk that became active after the caller looked is never ended: the insert loses the
+   * one-active-walk index and throws, and the caller lands on that walk. A resend of the same
+   * request id returns the chat it made.
+   */
   createSceneChat(input: {
     id: string; userId: string; sceneId: string; sceneRevision: number;
-    routeId: string; entry: WalkEntry; requestId: string;
+    routeId: string; entry: WalkEntry; requestId: string; replaces: string | null;
   }): Promise<ChatRow>;
   activeSceneChat(userId: string, sceneId: string): Promise<ChatRow | null>;
   /** Newest first; a walk and the one it replaced share a timestamp, so the active one goes first. */
@@ -404,8 +409,10 @@ export function createTopicChatStore(sql: postgres.Sql): TopicChatStore {
       return sql.begin(async tx => {
         const existing = await tx`SELECT id FROM topic_chats WHERE created_request_id = ${input.requestId} AND user_id = ${input.userId}`;
         if (existing.length) return (await chatById(tx, input.userId, existing[0].id))!;
-        const ended = await tx`UPDATE topic_chats SET status = 'ended', ended_at = now(), updated_at = now()
-          WHERE user_id = ${input.userId} AND kind = 'scene' AND topic_id = ${input.sceneId} AND status = 'active'
+        const ended = input.replaces === null ? [] : await tx`UPDATE topic_chats
+          SET status = 'ended', ended_at = now(), updated_at = now()
+          WHERE id = ${input.replaces} AND user_id = ${input.userId} AND kind = 'scene'
+            AND topic_id = ${input.sceneId} AND status = 'active'
           RETURNING id`;
         if (ended.length) {
           await tx`UPDATE topic_chat_requests SET status = 'stale', updated_at = now()

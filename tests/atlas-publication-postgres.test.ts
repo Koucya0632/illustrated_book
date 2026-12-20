@@ -21,6 +21,7 @@ import postgres from "postgres";
 import { ATLAS_SPOT_DDL } from "../lib/atlas/spot-schema";
 import { createAtlasPublication, type PublicationPorts, type ScreenDecision } from "../lib/atlas/publication";
 import { saveConfirmedItem } from "../lib/atlas/item-writes";
+import { collectionCoverPath } from "../lib/atlas/collection-cover";
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
@@ -351,6 +352,40 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       const filed = await pub.fileReport({ subject: { type: "collection", slug }, reporterUserId: await user(), reason: "copyright", detail: null });
       assert.ok(filed.ok && filed.escalated);
       assert.deepEqual(await pub.withdrawCollection(collectionId, owner), { ok: false, reason: "not_allowed" });
+    });
+
+    await t.test("a 合集 cover never shows a photo that is no longer on 物見", async () => {
+      const owner = await user();
+      const [a, b, c] = [await card(owner), await card(owner), await card(owner)];
+      for (const id of [a, b, c]) {
+        const out = await pub.submit(owner, id, { deferPublication: true });
+        assert.ok(out.ok && out.reviewStatus === "approved");
+        await pub.prepareForCollection(id, `${id}/thumb.webp`);
+      }
+      const collectionId = randomUUID();
+      await sql`INSERT INTO atlas_collections (id, owner_user_id, slug, title, target_language, review_status, content_review_approved_at)
+        VALUES (${collectionId}, ${owner}, ${"c-" + collectionId.slice(0, 8)}, '谷中', 'ja', 'pending_review', now())`;
+      await sql`INSERT INTO atlas_collection_items (collection_id, source_item_id, position)
+        VALUES (${collectionId}, ${a}, 0), (${collectionId}, ${b}, 1), (${collectionId}, ${c}, 2)`;
+      assert.ok(await pub.publishCollection(collectionId));
+      const cover = async () => (await sql`
+        SELECT ${collectionCoverPath(sql)} AS path
+        FROM atlas_collections c
+        LEFT JOIN atlas_public_items cover ON cover.id = c.cover_public_item_id
+        WHERE c.id = ${collectionId}
+      `)[0].path;
+
+      await sql`UPDATE atlas_collections SET cover_public_item_id = ${(await publicRow(c)).id} WHERE id = ${collectionId}`;
+      assert.equal(await cover(), `${c}/thumb.webp`);
+      // Taken down: the chosen cover gives way to the first member still on 物見.
+      assert.ok((await pub.moderate(c, "takedown")).ok);
+      assert.equal(await cover(), `${a}/thumb.webp`);
+      // Pulled back by reports: no longer the fallback either.
+      for (let i = 0; i < 3; i++) await report(await slugOf(a), await user());
+      assert.equal(await cover(), `${b}/thumb.webp`);
+      // Rejected too: nothing of it is left on 物見, so no cover.
+      assert.ok((await pub.moderate(b, "reject")).ok);
+      assert.equal(await cover(), null);
     });
 
     await t.test("an author report never escalates, and reporting yourself is a no-op", async () => {

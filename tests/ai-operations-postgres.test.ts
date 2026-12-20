@@ -46,7 +46,7 @@ test("durable AI operations with real PostgreSQL", { skip: !databaseUrl }, async
     await sql`CREATE TABLE IF NOT EXISTS words (id TEXT PRIMARY KEY)`;
     // Use the actual additive atlas DDL, not a test copy with weaker constraints.
     const migration = readFileSync(new URL("../scripts/migrate.ts", import.meta.url), "utf8");
-    // atlas_public_items: a re-confirm keeps a published card's public row on its 景點 (lib/atlas/publication.ts).
+    // atlas_public_items: a re-confirm updates a published card's public row (lib/atlas/publication.ts).
     for (const table of ["user_atlas_images", "user_atlas_recognition_jobs", "user_atlas_candidates", "user_atlas_items",
       "atlas_public_items", "user_atlas_ai_usage", "user_entitlements", "user_entitlement_grants", "user_lifetime_entitlements"]) {
       const statement = migration.match(new RegExp("`(CREATE TABLE IF NOT EXISTS " + table + " \\([\\s\\S]*?)`"))?.[1];

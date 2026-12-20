@@ -12,7 +12,7 @@
 
 import type postgres from "postgres";
 import { confirmedChineseName } from "./gloss";
-import { mirrorPublicSpot } from "./publication";
+import { mirrorPublicSpot, withdrawRenamedItem } from "./publication";
 import type { AtlasEnrichment, AtlasItemRow, AtlasTargetLanguage } from "./types";
 import type { FuriganaSegment } from "../kana";
 
@@ -69,6 +69,9 @@ export function confirmedNames(input: {
  * The 景點 is where the photo was taken, so a re-confirm keeps it unless this
  * confirm names one — except when the card changes language, which the spot's
  * place may no longer match. Sharing survives only if the spot is unchanged.
+ *
+ * A card that is live on 物見 comes off it first: what was approved there was
+ * the old word (withdrawRenamedItem).
  */
 export async function saveConfirmedItem(tx: Tx, input: {
   itemId: string;
@@ -84,6 +87,7 @@ export async function saveConfirmedItem(tx: Tx, input: {
   now: Date;
 }): Promise<AtlasItemRow> {
   const { names: n } = input;
+  if (input.exists) await withdrawRenamedItem(tx, input.itemId);
   const [item] = input.exists
     ? await tx`UPDATE user_atlas_items SET selected_candidate_id = ${input.candidateId},
         target_language = ${input.targetLanguage}, primary_label = ${input.primaryLabel}, lemma = ${n.lemma},

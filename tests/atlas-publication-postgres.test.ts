@@ -8,6 +8,8 @@
 //   - Reports count toward a takedown only while open; a decision closes them.
 //     「不是在這裡拍的」 never counts, and upholding it leaves the card public.
 //   - Withdrawing and a takedown end sharing to a 景點; a takedown is final.
+//   - A re-confirm takes a live card off 物見 until its author submits it
+//     again; it never moves a card out of review or out of a takedown.
 //   - The public row follows the owner's 景點 choice, including through a
 //     re-confirm and a 合集's publication.
 
@@ -235,26 +237,76 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       assert.equal((await publicRow(id)).spot_id, "ueno");
     });
 
-    await t.test("a re-confirm that moves the spot moves the public row with it", async () => {
-      const owner = await user();
-      const id = await live(owner);
-      assert.ok((await pub.shareToSpot(owner, id, "asakusa", true)).ok);
+    /** Recognise the card's photo again and confirm it under `lemma` (the capture confirm's write). */
+    async function reconfirm(owner: string, id: string, input: { lemma?: string; spotId?: string | null } = {}) {
       const before = await item(id);
       const jobId = randomUUID(), candidateId = randomUUID();
       await sql`INSERT INTO user_atlas_recognition_jobs (id, user_id, image_id) VALUES (${jobId}, ${owner}, ${before.image_id})`;
       await sql`INSERT INTO user_atlas_candidates (id, user_id, job_id, image_id, level, label, normalized_label, confidence, rank, source)
         VALUES (${candidateId}, ${owner}, ${jobId}, ${before.image_id}, 'primary', 'lantern', 'lantern', 0.9, 0, 'test')`;
-      await sql.begin((tx) =>
+      const lemma = input.lemma ?? before.lemma;
+      return sql.begin((tx) =>
         saveConfirmedItem(tx, {
           itemId: id, exists: true, userId: owner, imageId: before.image_id, candidateId,
           targetLanguage: "ja", primaryLabel: "lantern",
-          names: { lemma: before.lemma, displayZhHant: "燈籠", displayJa: null, displayEn: null, source: "candidate" },
-          spotId: "ueno", now: new Date(),
+          names: { lemma, displayZhHant: "燈籠", displayJa: null, displayEn: null, source: lemma === before.lemma ? "candidate" : "manual" },
+          spotId: input.spotId ?? null, now: new Date(),
         }),
       );
+    }
+
+    await t.test("a re-confirm that moves the spot leaves no public row on the old spot", async () => {
+      const owner = await user();
+      const id = await live(owner);
+      assert.ok((await pub.shareToSpot(owner, id, "asakusa", true)).ok);
+      await reconfirm(owner, id, { spotId: "ueno" });
       assert.equal((await item(id)).spot_id, "ueno");
       assert.equal((await item(id)).spot_shared, false);
       assert.equal((await publicRow(id)).spot_id, null, "a moved spot is not shared until opted in again");
+    });
+
+    await t.test("a re-confirm takes a live card off 物見 until its author submits it again", async () => {
+      const owner = await user();
+      const id = await live(owner);
+      assert.ok((await pub.shareToSpot(owner, id, "asakusa", true)).ok);
+
+      const saved = await reconfirm(owner, id, { lemma: "改名" });
+      assert.equal(saved.lemma, "改名");
+      assert.equal(saved.review_status, "withdrawn", "what was approved was the old word");
+      assert.equal(saved.visibility, "private");
+      assert.equal(saved.spot_shared, false);
+      const hidden = await publicRow(id);
+      assert.equal(hidden.review_status, "withdrawn");
+      assert.equal(hidden.image_public_path, null);
+      assert.equal(hidden.spot_id, null);
+
+      // Back through the gate, which sees the new word; 物見 then shows that word.
+      const back = await pub.submit(owner, id);
+      assert.ok(back.ok && back.published);
+      assert.equal((await publicRow(id)).review_status, "approved");
+      assert.equal((await publicRow(id)).lemma, "改名");
+    });
+
+    await t.test("a re-confirm leaves a card in review, rejected or taken down where it is", async () => {
+      const owner = await user();
+      const pulled = await live(owner);
+      const slug = await slugOf(pulled);
+      for (let i = 0; i < 3; i++) await report(slug, await user());
+      assert.equal((await item(pulled)).review_status, "pending_review");
+      await reconfirm(owner, pulled, { lemma: "改名" });
+      assert.equal((await item(pulled)).review_status, "pending_review", "a human still decides it");
+      assert.deepEqual(await pub.submit(owner, pulled), { ok: false, reason: "not_allowed" });
+
+      const rejected = await live(owner);
+      assert.ok((await pub.moderate(rejected, "reject")).ok);
+      await reconfirm(owner, rejected, { lemma: "改名" });
+      assert.equal((await item(rejected)).review_status, "rejected");
+
+      const takenDown = await live(owner);
+      assert.ok((await pub.moderate(takenDown, "takedown")).ok);
+      await reconfirm(owner, takenDown, { lemma: "改名" });
+      assert.equal((await item(takenDown)).review_status, "takedown");
+      assert.deepEqual(await pub.submit(owner, takenDown), { ok: false, reason: "not_allowed" });
     });
 
     await t.test("a 合集's publication writes each member's public row, spot included", async () => {

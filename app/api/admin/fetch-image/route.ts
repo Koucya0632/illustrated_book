@@ -10,6 +10,7 @@
 import { NextResponse } from "next/server";
 import { WORD_IMAGE_CONTENT_TYPE, encodeWordImage } from "@/lib/word-image-encode";
 import postgres from "postgres";
+import { dbSsl } from "@/lib/db-ssl";
 import { putPublicObject } from "@/lib/storage/public-writer";
 
 export const runtime = "nodejs";
@@ -84,7 +85,7 @@ export async function POST(req: Request) {
   // Also update the DB row so subsequent runs skip it.
   const dbUrl = process.env.DATABASE_URL;
   if (dbUrl) {
-    const sql = postgres(dbUrl, { ssl: "require", prepare: false, max: 1 });
+    const sql = postgres(dbUrl, { ssl: dbSsl(dbUrl), prepare: false, max: 1 });
     try {
       await sql`
         UPDATE words SET

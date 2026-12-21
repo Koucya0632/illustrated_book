@@ -4,6 +4,7 @@
 // suit serverless functions.
 
 import postgres from "postgres";
+import { dbSsl } from "./db-ssl";
 import { watchTransactions, type TransactionWatch } from "./db-watch";
 
 let cached: ReturnType<typeof postgres> | null = null;
@@ -24,8 +25,8 @@ export function getSql(): ReturnType<typeof postgres> | null {
     max: 15,
     idle_timeout: 20,
     connect_timeout: 10,
-    // Supabase requires SSL.
-    ssl: "require",
+    // Supabase requires TLS; dbSsl also checks the certificate (lib/db-ssl.ts).
+    ssl: dbSsl(url),
     // Disable prepared statements — Supabase transaction-mode pooler doesn't
     // support them across requests.
     prepare: false,

@@ -5,7 +5,8 @@ const speakers = new Set([
   "coworker", "stationStaff", "driver", "announcement", "teacher", "seniorColleague", "register", "screen",
 ]);
 
-/** Minimum fields both mobile decoders need for schema 4, checked on publication.
+/** Some fields both mobile decoders need, checked on publication.
+ * Schema 3 only checks wordIds; schema 4 checks additional fields.
  * This is not a full client-schema, content, word-reference or media audit.
  */
 // Shape only: localization quality and whether a choice is correct require content review.
@@ -17,6 +18,18 @@ function localized(value: unknown): boolean {
 }
 
 export function checkMobileContract(scene: RawScene): void {
+  // Schema 3 is currently publishable and both clients require wordIds there too.
+  // This checks shape, not whether the content's vocabulary dependencies are fulfilled.
+  if (scene.schemaVersion === 3) {
+    if (!Array.isArray(scene.questions)) throw new Error(`${scene.id}: schema 3 requires questions`);
+    for (const question of scene.questions) {
+      const wordIds = (question as (typeof question & { wordIds?: unknown }) | null)?.wordIds;
+      if (!Array.isArray(wordIds) || wordIds.some(id => typeof id !== "string")) {
+        throw new Error(`${question?.id ?? scene.id}: schema 3 requires wordIds as a list of strings`);
+      }
+    }
+    return;
+  }
   if (scene.schemaVersion !== 4) return;
   if (!Array.isArray(scene.questions)) throw new Error(`${scene.id}: schema 4 requires questions`);
   for (const question of scene.questions) {

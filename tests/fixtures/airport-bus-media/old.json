@@ -1,0 +1,524 @@
+{
+  "schemaVersion": 3,
+  "id": "airport-bus",
+  "revision": 1,
+  "destination": "japan",
+  "audience": {
+    "also": [
+      "student",
+      "working-holiday"
+    ],
+    "primary": "travel"
+  },
+  "access": "lifetime",
+  "questions": [
+    {
+      "id": "airport-bus.destination",
+      "kind": "listening",
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Asks where you are going",
+            "zh-Hans": "问要去哪里",
+            "zh-Hant": "問要去哪裡"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Asks how many bags you have",
+            "zh-Hans": "问有几件行李",
+            "zh-Hant": "問有幾件行李"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Asks where you will pay",
+            "zh-Hans": "问在哪里付款",
+            "zh-Hant": "問在哪裡付款"
+          }
+        }
+      ],
+      "explanation": {
+        "en": "行き先 means your destination.",
+        "zh-Hans": "行き先是目的地。",
+        "zh-Hant": "行き先是目的地。"
+      },
+      "goal": {
+        "en": "You are at the airport bus ticket counter. The clerk speaks.",
+        "zh-Hans": "你在机场巴士售票柜台，售票员开始说话。",
+        "zh-Hant": "你在機場巴士售票櫃台，售票員開始說話。"
+      },
+      "phrasings": [
+        {
+          "id": "airport-bus.destination.p1",
+          "role": "first",
+          "speaker": "staff",
+          "text": "どちらまでですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.destination.p1.mp3"
+        },
+        {
+          "id": "airport-bus.destination.p2",
+          "role": "review",
+          "speaker": "staff",
+          "text": "行き先はどちらですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.destination.p2.mp3"
+        },
+        {
+          "id": "airport-bus.destination.p3",
+          "role": "review",
+          "speaker": "staff",
+          "text": "どちらへ行かれますか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "airport-bus.destination.p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "中央駅までです。",
+        "voice": "ja-JP-Chirp3-HD-Orus",
+        "audio": "airport-bus.destination.response.mp3"
+      }
+    },
+    {
+      "id": "airport-bus.departure-time",
+      "kind": "listening",
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Asks which departure time you want",
+            "zh-Hans": "询问想搭几点的车",
+            "zh-Hant": "詢問想搭幾點的車"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Asks which platform you want",
+            "zh-Hans": "询问想去几号月台",
+            "zh-Hant": "詢問想去幾號月台"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Asks how long the trip takes",
+            "zh-Hans": "询问车程要多久",
+            "zh-Hant": "詢問車程要多久"
+          }
+        }
+      ],
+      "explanation": {
+        "en": "便 means a scheduled service here.",
+        "zh-Hans": "便在这里指班次。",
+        "zh-Hant": "便在這裡指巴士班次。"
+      },
+      "goal": {
+        "en": "You are at the airport bus ticket counter. The clerk speaks.",
+        "zh-Hans": "你在机场巴士售票柜台，售票员开始说话。",
+        "zh-Hant": "你在機場巴士售票櫃台，售票員開始說話。"
+      },
+      "phrasings": [
+        {
+          "id": "airport-bus.departure-time.p1",
+          "role": "first",
+          "speaker": "staff",
+          "text": "何時のバスになさいますか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.departure-time.p1.mp3"
+        },
+        {
+          "id": "airport-bus.departure-time.p2",
+          "role": "review",
+          "speaker": "staff",
+          "text": "ご希望の便は何時ですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.departure-time.p2.mp3"
+        },
+        {
+          "id": "airport-bus.departure-time.p3",
+          "role": "review",
+          "speaker": "staff",
+          "text": "何時の便をご利用ですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "airport-bus.departure-time.p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "10時の便をお願いします。",
+        "voice": "ja-JP-Chirp3-HD-Orus",
+        "audio": "airport-bus.departure-time.response.mp3"
+      }
+    },
+    {
+      "id": "airport-bus.party-size",
+      "kind": "listening",
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Asks how many people are travelling",
+            "zh-Hans": "询问乘车人数",
+            "zh-Hant": "詢問乘車人數"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Asks the departure time",
+            "zh-Hans": "询问班次时间",
+            "zh-Hant": "詢問班次時間"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Asks the number of bags",
+            "zh-Hans": "询问行李数量",
+            "zh-Hant": "詢問行李數量"
+          }
+        }
+      ],
+      "explanation": {
+        "en": "二人 is read ふたり.",
+        "zh-Hans": "二人读作ふたり。",
+        "zh-Hant": "二人讀作ふたり。"
+      },
+      "goal": {
+        "en": "You are at the airport bus ticket counter. The clerk speaks.",
+        "zh-Hans": "你在机场巴士售票柜台，售票员开始说话。",
+        "zh-Hant": "你在機場巴士售票櫃台，售票員開始說話。"
+      },
+      "phrasings": [
+        {
+          "id": "airport-bus.party-size.p1",
+          "role": "first",
+          "speaker": "staff",
+          "text": "何名様ですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.party-size.p1.mp3"
+        },
+        {
+          "id": "airport-bus.party-size.p2",
+          "role": "review",
+          "speaker": "staff",
+          "text": "ご乗車は何名様ですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.party-size.p2.mp3"
+        },
+        {
+          "id": "airport-bus.party-size.p3",
+          "role": "review",
+          "speaker": "staff",
+          "text": "お客様は何名様でしょうか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "airport-bus.party-size.p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "大人二人です。",
+        "voice": "ja-JP-Chirp3-HD-Orus",
+        "audio": "airport-bus.party-size.response.mp3"
+      }
+    },
+    {
+      "id": "airport-bus.one-way",
+      "kind": "listening",
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Asks one-way or return",
+            "zh-Hans": "问单程还是往返",
+            "zh-Hant": "問單程還是來回"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Asks cash or card",
+            "zh-Hans": "问现金还是刷卡",
+            "zh-Hant": "問現金還是刷卡"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Asks adult or child",
+            "zh-Hans": "问成人还是儿童",
+            "zh-Hant": "問成人還是兒童"
+          }
+        }
+      ],
+      "explanation": {
+        "en": "片道 is one-way; 往復 is return.",
+        "zh-Hans": "片道是单程，往復是往返。",
+        "zh-Hant": "片道是單程，往復是來回。"
+      },
+      "goal": {
+        "en": "You are at the airport bus ticket counter. The clerk speaks.",
+        "zh-Hans": "你在机场巴士售票柜台，售票员开始说话。",
+        "zh-Hant": "你在機場巴士售票櫃台，售票員開始說話。"
+      },
+      "phrasings": [
+        {
+          "id": "airport-bus.one-way.p1",
+          "role": "first",
+          "speaker": "staff",
+          "text": "片道ですか、往復ですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.one-way.p1.mp3"
+        },
+        {
+          "id": "airport-bus.one-way.p2",
+          "role": "review",
+          "speaker": "staff",
+          "text": "片道と往復、どちらになさいますか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.one-way.p2.mp3"
+        },
+        {
+          "id": "airport-bus.one-way.p3",
+          "role": "review",
+          "speaker": "staff",
+          "text": "片道か往復か、どちらですか。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "airport-bus.one-way.p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "片道でお願いします。",
+        "voice": "ja-JP-Chirp3-HD-Orus",
+        "audio": "airport-bus.one-way.response.mp3"
+      }
+    },
+    {
+      "id": "airport-bus.boarding-point",
+      "kind": "listening",
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Board at stop 3",
+            "zh-Hans": "从三号乘车处乘车",
+            "zh-Hant": "從三號乘車處搭車"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Board at stop 2",
+            "zh-Hans": "从二号乘车处乘车",
+            "zh-Hant": "從二號乘車處搭車"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Depart at 3:00",
+            "zh-Hans": "三点出发",
+            "zh-Hant": "三點出發"
+          }
+        }
+      ],
+      "explanation": {
+        "en": "乗り場 is a boarding point; this example is number 3.",
+        "zh-Hans": "乗り場是乘车处；本例是三号。",
+        "zh-Hant": "乗り場是乘車處；本例號碼是三。"
+      },
+      "goal": {
+        "en": "You have your ticket; the clerk points out where to board.",
+        "zh-Hans": "已取票，售票员指着标识牌，告知乘车位置。",
+        "zh-Hant": "已取票，售票員指向標示牌，告知乘車位置。"
+      },
+      "phrasings": [
+        {
+          "id": "airport-bus.boarding-point.p1",
+          "role": "first",
+          "speaker": "staff",
+          "text": "バスは３番乗り場から出ます。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.boarding-point.p1.mp3"
+        },
+        {
+          "id": "airport-bus.boarding-point.p2",
+          "role": "review",
+          "speaker": "staff",
+          "text": "乗り場は３番です。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.boarding-point.p2.mp3"
+        },
+        {
+          "id": "airport-bus.boarding-point.p3",
+          "role": "review",
+          "speaker": "staff",
+          "text": "３番乗り場からご乗車ください。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "airport-bus.boarding-point.p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "３番ですね。",
+        "voice": "ja-JP-Chirp3-HD-Orus",
+        "audio": "airport-bus.boarding-point.response.mp3"
+      }
+    },
+    {
+      "id": "airport-bus.luggage",
+      "kind": "listening",
+      "choices": [
+        {
+          "correct": true,
+          "id": "experiment-8b2f1506d7d84e76f80e4eefd8255f7217b54053d4073e99a0672bb18dcbee2d",
+          "text": {
+            "en": "Give the large bag to staff for the luggage compartment",
+            "zh-Hans": "大行李交给工作人员放进行李舱",
+            "zh-Hant": "大行李交給工作人員放進行李艙"
+          }
+        },
+        {
+          "correct": false,
+          "id": "experiment-40316c2be38f47b6c51cfdd5f942f89e022d222bea6334293665a2eee4f4bf9f",
+          "text": {
+            "en": "Retrieve the large bag from the luggage compartment",
+            "zh-Hans": "从行李舱取出已寄放的大行李",
+            "zh-Hant": "從行李艙取出已寄放的大行李"
+          }
+        },
+        {
+          "correct": false,
+          "id": "experiment-a946b2d66674ca1d327cfb4af62698707eba8de0a4fb55e77ffa29f2e36e4c0b",
+          "text": {
+            "en": "Give a small carry-on item to staff for the luggage compartment",
+            "zh-Hans": "把小型随身物品交给工作人员放进行李舱",
+            "zh-Hant": "把小型隨身物品交給工作人員放進行李艙"
+          }
+        }
+      ],
+      "explanation": {
+        "en": "トランク is the luggage compartment under the bus.",
+        "zh-Hans": "トランク指车身下方的行李舱。",
+        "zh-Hant": "トランク在此指車身下方的行李艙。"
+      },
+      "goal": {
+        "en": "With one large suitcase, you are speaking with staff beside the bus.",
+        "zh-Hans": "你带着一件大行李，在巴士旁与工作人员对话。",
+        "zh-Hant": "你帶著一件大行李，在巴士旁與工作人員對話。"
+      },
+      "phrasings": [
+        {
+          "id": "airport-bus.luggage.p1",
+          "role": "first",
+          "speaker": "staff",
+          "text": "大きなお荷物はトランクにお預けください。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.luggage.p1.mp3"
+        },
+        {
+          "id": "airport-bus.luggage.p2",
+          "role": "review",
+          "speaker": "staff",
+          "text": "大きい荷物はトランクへお願いします。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "normal",
+          "ambience": false,
+          "screen": null,
+          "audio": "airport-bus.luggage.p2.mp3"
+        },
+        {
+          "id": "airport-bus.luggage.p3",
+          "role": "review",
+          "speaker": "staff",
+          "text": "大きなお荷物はこちらのトランクにお預けください。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "screen": null,
+          "audio": "airport-bus.luggage.p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "お願いします。",
+        "voice": "ja-JP-Chirp3-HD-Orus",
+        "audio": "airport-bus.luggage.response.mp3"
+      }
+    }
+  ],
+  "title": {
+    "zh-Hant": "機場巴士售票櫃台",
+    "zh-Hans": "机场巴士售票柜台",
+    "en": "At the airport bus ticket counter"
+  },
+  "summary": {
+    "zh-Hant": "在日本以乘客身分，練習理解有關目的地、車次與行李的對話與提示。",
+    "zh-Hans": "在日本以乘客身份，练习理解有关目的地、车次与行李的对话和提示。",
+    "en": "As a passenger in Japan, practise understanding dialogue and prompts about destinations, departures and luggage."
+  }
+}

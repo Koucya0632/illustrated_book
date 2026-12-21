@@ -453,7 +453,13 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
       });
 
       await t.test("an Australian scene cannot be walked", async () => {
-        await release(1, { destination: "australia" });
+        await release(1);
+        // Simulate a historical published row from before the destination release gate.
+        // New Australian releases are deliberately rejected by publishCatalog.
+        const changed = await sql`UPDATE scene_releases
+          SET destination = 'australia', package = jsonb_set(package, '{scene,destination}', '"australia"'::jsonb)
+          WHERE scene_id = 'konbini-checkout' AND status = 'published' RETURNING scene_id`;
+        assert.equal(changed.length, 1);
         const h = await harness();
         const refused = await h.start();
         assert.equal(refused.status, 404);

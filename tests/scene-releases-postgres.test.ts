@@ -4,7 +4,7 @@ import test from "node:test";
 import postgres from "postgres";
 import { contentFile, encodePackage, type RawScene, type ScenePackage } from "../lib/scenes/package";
 import {
-  SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled as realImportBundled, nextRevision, publishCatalog as realPublishCatalog, releaseRows, rollback as realRollback,
+  PUBLISHABLE_SCHEMAS, SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled as realImportBundled, nextRevision, publishCatalog as realPublishCatalog, releaseRows, rollback as realRollback,
   saveDraft as realSaveDraft, type PublishChange, type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
@@ -79,6 +79,79 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     const { code, ...draft } = await catalogFor(sql, "draft");
     assert.deepEqual(draft, { channel: "draft", catalogRevision: 0, groups: [], scenes: [] });
     assert.match(code!, /^[0-9a-f]{8}$/);
+  });
+
+  await t.test("schema 4 with mobile-required fields missing cannot publish when schema 4 is enabled", async () => {
+    // This changes the allowlist only in the isolated test process; production stays at [3].
+    PUBLISHABLE_SCHEMAS.push(4);
+    try {
+      const question = { id: "q", kind: "listening", goal: text("Context"),
+        phrasings: [{ id: "q.p1", speaker: "teacher", text: "Synthetic", voice: "test",
+          audio: "line.mp3", speed: "normal", ambience: false }],
+        choices: [{ id: "a", text: text("A"), correct: true }, { id: "b", text: text("B"), correct: false }],
+        response: { text: "OK" }, explanation: text("Explanation") };
+      const candidate = pkg("jp-new", 1, "New", { schemaVersion: 4, questions: [question] });
+      candidate.media = [{ name: "line.mp3", file: contentFile(fixtureClip, "mp3"), bytes: fixtureClip.length }];
+      await saveDraft(sql, candidate, groups("jp-new"));
+      const before = await numbers();
+      await assert.rejects(publishCatalog(sql, await draftCode()), /wordIds/i);
+      assert.deepEqual(await numbers(), before);
+      assert.deepEqual(await ids("published"), []);
+      Object.assign(question, { wordIds: [] });
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /role/i);
+      Object.assign(question.phrasings[0], { role: "first" });
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /audience/i);
+      assert.deepEqual(await ids("published"), []);
+      Object.assign(candidate.scene, { audience: { primary: "student", also: [] } });
+      Reflect.deleteProperty(question.phrasings[0], "id");
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /phrasing IDs/i);
+      assert.deepEqual(await ids("published"), []);
+      Object.assign(question.phrasings[0], { id: "q.p1" });
+      const explanation = question.explanation;
+      Reflect.deleteProperty(question, "explanation");
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /mobile question/i);
+      assert.deepEqual(await ids("published"), []);
+      question.explanation = explanation;
+      Object.assign(question.response, { audio: "line.mp3" });
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /mobile response/i);
+      assert.deepEqual(await ids("published"), []);
+      Reflect.deleteProperty(question.response, "audio");
+      await saveDraft(sql, candidate, null);
+      await publishCatalog(sql, await draftCode());
+      assert.deepEqual(await ids("published"), ["jp-new"]);
+    } finally {
+      PUBLISHABLE_SCHEMAS.splice(PUBLISHABLE_SCHEMAS.indexOf(4), 1);
+    }
+  });
+
+  await t.test("schema 4 mobile contract is also checked on import and before rollback upload", async () => {
+    PUBLISHABLE_SCHEMAS.push(4);
+    try {
+      const broken = pkg("cafe", 1, "Broken", { schemaVersion: 4, questions: [{
+        id: "q", kind: "listening", goal: text("Context"), phrasings: [{ speaker: "teacher" }],
+        response: { text: "OK" },
+      }] });
+      await assert.rejects(importBundled(sql, [broken], groups("cafe")), /wordIds/i);
+      assert.deepEqual(await ids("published"), []);
+      await importBundled(sql, [pkg("cafe", 1)], groups("cafe"));
+      await saveDraft(sql, pkg("cafe", 2), groups("cafe"));
+      await publishCatalog(sql, await draftCode());
+      await sql`UPDATE scene_releases SET schema_version = 4, package = ${sql.json(broken as never)}
+        WHERE scene_id = 'cafe' AND revision = 1`;
+      const before = await numbers();
+      let uploaded = false;
+      await assert.rejects(rollback(sql, "cafe", async () => { uploaded = true; }), /wordIds/i);
+      assert.equal(uploaded, false);
+      assert.equal((await published("cafe")).revision, 2);
+      assert.deepEqual(await numbers(), before);
+    } finally {
+      PUBLISHABLE_SCHEMAS.splice(PUBLISHABLE_SCHEMAS.indexOf(4), 1);
+    }
   });
 
   await t.test("Australian schema 3 may be drafted but cannot publish with a Japanese scene", async () => {

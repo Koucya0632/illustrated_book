@@ -529,7 +529,7 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
   });
 
   await t.test("unknown schema is draft-only and schema 3 null remains compatible", async () => {
-    const q = { id: "cafe.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: null };
+    const q = { id: "cafe.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: null, wordIds: [] };
     await saveDraft(sql, pkg("cafe", 1, "", { schemaVersion: 99, questions: [q] }), groups("cafe"));
     await assert.rejects(publishCatalog(sql, await draftCode()), hasCode("unpublishable_schema"));
     await saveDraft(sql, pkg("cafe", 1, "", { questions: [q] }), groups("cafe"));
@@ -597,7 +597,7 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
   });
 
   await t.test("publication rejects a scene whose referenced clip is absent from the media list", async () => {
-    const question = { id: "cafe.q1", kind: "listening", goal: text(""), phrasings: [{ speaker: "staff", audio: "cafe.q1.mp3" }] };
+    const question = { id: "cafe.q1", kind: "listening", goal: text(""), phrasings: [{ speaker: "staff", audio: "cafe.q1.mp3" }], wordIds: [] };
     const candidate = pkg("cafe", 1, "", { questions: [question] });
     candidate.media = [];
     await saveDraft(sql, candidate, groups("cafe"));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import type { RawScene } from "../lib/scenes/package";
 import { checkMobileContract } from "../lib/scenes/mobile-contract";
 
@@ -15,7 +16,7 @@ test("schema 4 accepts role and word ID shapes needed by both decoders", () => {
   const noWords = scene(); noWords.questions[0].wordIds = []; check(noWords);
   const spoken = scene(); Object.assign(spoken.questions[0].phrasings[0], { text: "hello", voice: "test", audio: "clip.mp3" }); check(spoken);
   const silent = scene(); Object.assign(silent.questions[0].phrasings[0], { text: null, voice: null, audio: null }); check(silent);
-  const legacy = { schemaVersion: 3 }; check(legacy);
+  const legacy = { schemaVersion: 3, questions: [] }; check(legacy);
 });
 
 test("schema 4 rejects audience and phrasing IDs the mobile decoders cannot read", () => {
@@ -75,4 +76,22 @@ test("schema 4 requires a decodable response and paired voice and audio", () => 
   const voiced = scene(); Object.assign(voiced.questions[0].response, { audio: "clip.mp3", voice: "voice" }); check(voiced);
   const action = scene(); (action.questions[0] as any).response = { action: localized() }; check(action);
   const answer = scene(); (answer.questions[0] as any).response = { answer: localized() }; check(answer);
+});
+
+
+test("schema 3 requires the word ID array used by both mobile decoders", () => {
+  for (const words of [undefined, null, "word", [1]]) {
+    assert.throws(() => check({ schemaVersion: 3, questions: [{ id: "q", wordIds: words }] }), /schema 3.*wordIds/);
+  }
+  check({ schemaVersion: 3, questions: [{ id: "q", wordIds: [] }] });
+  check({ schemaVersion: 3, questions: [{ id: "q", wordIds: ["door"] }] });
+  check({ schemaVersion: 99 });
+});
+
+
+test("bundled schema 3 convenience-store fixture meets the word ID shape", () => {
+  const fixture = JSON.parse(readFileSync("tests/fixtures/scenes/konbini-checkout.json", "utf8"));
+  assert.equal(fixture.schemaVersion, 3);
+  assert.equal(fixture.questions.length, 6);
+  check(fixture);
 });

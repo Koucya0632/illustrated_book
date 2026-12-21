@@ -10,6 +10,8 @@ import { checkWordReveal } from "./word-reveal-guard";
 
 /** Formats some released app can play. A new 題型 is added here when its app version is out. */
 export const PUBLISHABLE_SCHEMAS = [3];
+// English-learning scenes are still a handoff; neither client has shipped them.
+export const PUBLISHABLE_DESTINATIONS: readonly string[] = ["japan"];
 
 export interface SceneGroup {
   id: string;
@@ -41,12 +43,18 @@ export interface SceneCatalog {
 
 export class SceneReleaseError extends Error {
   constructor(
-    readonly code: "wrong_revision" | "wrong_code" | "no_draft" | "unpublishable_schema" | "unlisted" | "nothing_to_roll_back"
+    readonly code: "wrong_revision" | "wrong_code" | "no_draft" | "unpublishable_schema" | "unpublishable_destination" | "unlisted" | "nothing_to_roll_back"
       | "already_imported" | "nothing_to_publish",
     message: string,
   ) {
     super(message);
     this.name = "SceneReleaseError";
+  }
+}
+
+function checkPublishableDestination(id: string, destination: string): void {
+  if (!PUBLISHABLE_DESTINATIONS.includes(destination)) {
+    throw new SceneReleaseError("unpublishable_destination", `${id}: destination ${destination} cannot be published`);
   }
 }
 
@@ -99,6 +107,7 @@ async function insertRelease(tx: postgres.TransactionSql, pkg: ScenePackage,
   if (row.status === "published" && !PUBLISHABLE_SCHEMAS.includes(scene.schemaVersion)) {
     throw new SceneReleaseError("unpublishable_schema", `${scene.id}: schema cannot be published`);
   }
+  if (row.status === "published") checkPublishableDestination(scene.id, scene.destination);
   const { file } = encodePackage(pkg);
   await tx`INSERT INTO scene_releases
       (scene_id, revision, status, schema_version, destination, bundled, package, package_file, restored_from, published_at)
@@ -137,6 +146,7 @@ export async function importBundled(sql: Sql, pkgs: ScenePackage[], groups: Scen
   for (const pkg of pkgs) {
     checkWordReveal(pkg.scene);
     if (!PUBLISHABLE_SCHEMAS.includes(pkg.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${pkg.scene.id}: schema cannot be published`);
+    checkPublishableDestination(pkg.scene.id, pkg.scene.destination);
   }
   await change(sql, async tx => {
     const known = await tx<{ scene_id: string }[]>`
@@ -233,6 +243,7 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       if (!PUBLISHABLE_SCHEMAS.includes(draft.schemaVersion)) {
         throw new SceneReleaseError("unpublishable_schema", `${draft.id}: no released app plays schema ${draft.schemaVersion}`);
       }
+      checkPublishableDestination(draft.id, draft.destination);
     }
     // Recheck persisted packages while holding the same transaction lock as publication.
     const stored = await tx<{ scene_id: string; revision: number; schema_version: number; destination: string; package_file: string; package: ScenePackage }[]>`
@@ -330,6 +341,7 @@ export async function rollback(sql: Sql, sceneId: string, upload: (pkg: ScenePac
       restored = withRevision(row.package, rows[0].revision + 1);
       checkWordReveal(restored.scene);
       if (!PUBLISHABLE_SCHEMAS.includes(restored.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${sceneId}: schema cannot be published`);
+      checkPublishableDestination(sceneId, restored.scene.destination);
       await upload(restored);
       await verifyPublicPackage(restored, encodePackage(restored).file, sceneId, readObject);
     }

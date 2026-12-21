@@ -12,6 +12,9 @@ export function checkWordReveal(scene: RawScene): void {
       for (const field of ["wordReveal", "beforeQuestion", "safetyAfterAttempt"] as const) {
         if (q[field] != null) throw new Error(`${question.id}: ${field} requires schema 4`);
       }
+      if ((question.response as { answer?: unknown } | null | undefined)?.answer != null) {
+        throw new Error(`${question.id}: response.answer requires schema 4`);
+      }
       if ((question.response as { action?: unknown } | null | undefined)?.action != null) {
         throw new Error(`${question.id}: response.action requires schema 4`);
       }

@@ -253,6 +253,7 @@ test("schema 3 cannot silently accept known schema 4-only fields", async () => {
   const base = scene().questions[0];
   const changes = [
     { beforeQuestion: text }, { safetyAfterAttempt: text }, { response: { text: "old", action: text } },
+    { response: { text: "old", answer: text } },
     { phrasings: [{ speaker: "driver" }] }, { phrasings: [{ speaker: "screen", screen: { interaction: "read-only" } }] },
     { phrasings: [{ speaker: "screen", screen: { choiceOrder: ["a"] } }] },
   ];

@@ -24,16 +24,13 @@ import {
 import { checkSources, readGroups, readScene } from "../lib/scenes/source-dir";
 import { ensurePublicBucket, listPublicObjects, putPublicObject, removePublicObjects } from "../lib/storage/public-writer";
 import { publicObjectUrl } from "../lib/storage/public-objects";
+import { readPublicSceneObject } from "../lib/scenes/read-public-object";
 
 const BUNDLED = "Tuji/Resources/Scenes";
 
 async function readSceneObject(file: string): Promise<Buffer> {
   if (!/^[0-9a-f]{64}\.(json|mp3|png|jpg)$/.test(file)) throw new Error("invalid scene object name");
-  const response = await fetch(publicObjectUrl("scene-media", `files/${file}`), { cache: "no-store", redirect: "error" });
-  if (!response.ok) throw new Error(`cannot read scene object: HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > 5_000_000) throw new Error("scene object exceeds the allowed size");
-  return bytes;
+  return readPublicSceneObject(publicObjectUrl("scene-media", `files/${file}`));
 }
 
 const storage: SceneStorage = {

@@ -8,6 +8,7 @@ import {
   saveDraft as realSaveDraft, type PublishChange, type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
+import { readPublicSceneObject } from "../lib/scenes/read-public-object";
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
@@ -427,6 +428,18 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     await sql`UPDATE scene_releases SET package_file = ${file} WHERE scene_id = 'cafe' AND status = 'draft'`;
     await publishCatalog(sql, await draftCode());
     assert.deepEqual(await ids("published"), ["cafe"]);
+  });
+
+  await t.test("stalled public package read rolls back without publishing", async () => {
+    await saveDraft(sql, pkg("cafe", 1), groups("cafe"));
+    const code = await draftCode();
+    const before = await numbers();
+    const stalled: typeof fetch = async () => new Promise(() => {});
+    await assert.rejects(realPublishCatalog(sql, code, undefined,
+      async () => readPublicSceneObject("https://example.invalid/object", stalled, 20)), /timed out/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+    assert.equal((await releaseRows(sql))[0].status, "draft");
   });
 
 });

@@ -34,7 +34,7 @@ try {
     "tests/grammar-postgres.test.ts", "tests/grammar.test.ts",
     "tests/topic-chat-postgres.test.ts", "tests/scene-walk-postgres.test.ts", "tests/scene-releases-postgres.test.ts", "tests/scene-schema3-history-postgres.test.ts", "tests/scene-source-postgres.test.ts", "tests/catalogue-sync-postgres.test.ts", "tests/release-publisher-postgres.test.ts"], {
     stdio: "inherit",
-    env: { ...process.env, CREDIT_TEST_DATABASE_URL: `postgres://postgres:${password}@127.0.0.1:${port}/tuji_credits_test` },
+    env: { ...process.env, TUJI_DISPOSABLE_TEST_DB: "1", CREDIT_TEST_DATABASE_URL: `postgres://postgres:${password}@127.0.0.1:${port}/tuji_credits_test` },
   });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;

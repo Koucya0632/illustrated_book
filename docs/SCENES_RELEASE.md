@@ -58,6 +58,6 @@ App 支援新的題型後，把它的 `schemaVersion` 加進 `lib/scenes/release
 
 ### schema 3 歷史回退預檢
 
-`#235` 的發布防線要求 schema 3 每題的 `wordIds` 是字串陣列；缺欄的舊版本也不能回滾。部署該防線前，以外部安全方式設定目標 `DATABASE_URL`，再執行 `npx tsx scripts/scenes-schema3-history.ts`。工具只在 READ ONLY 交易中檢查此連線可見的 schema 3 版本；`invalid_questions: -1` 表示題目不是陣列，正數是缺欄或元素型別錯誤的題數，`metadata_matches: false` 表示表列 schema 與場面資料不一致。表不存在時工具以非零狀態停止，不代表沒有歷史資料。
+`#235` 的發布防線要求 schema 3 每題的 `wordIds` 是字串陣列；缺欄的舊版本也不能回滾。部署該防線前，以外部安全方式設定目標 `DATABASE_URL`，再執行 `npx tsx scripts/scenes-schema3-history.ts`。工具只在 READ ONLY 交易中檢查此連線可見的 schema 3 版本及任何 schema 中繼資料不一致的版本；`invalid_questions: -1` 表示題目不是陣列，正數是缺欄或元素型別錯誤的題數，`metadata_matches: false` 表示表列 schema 與場面資料不一致。缺表時以狀態 2 結束，發現不合法題目或版本不一致以狀態 3 結束；連線或查詢失敗為狀態 1。狀態 0 只表示可見範圍無上述異常，不能證明目標身分或完整可見性。
 
 輸出只反映該帳號可見的快照，資料列權限可能隱藏版本；資料庫名稱不能證明環境身分。須另以既有安全方式核對目標環境及完整讀取權限，並評估異常歷史版本的回退影響。空陣列符合結構，但不證新場面的圖鑑相依已完成；此工具也不檢查其他欄位、音訊、內容或素材權利。

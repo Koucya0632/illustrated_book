@@ -1,7 +1,7 @@
 // Explicitly supplied connection; never reads .env or writes to the database.
 import postgres from "postgres";
 import { dbSsl } from "../lib/db-ssl";
-import { inspectSchema3History } from "../lib/scenes/schema3-history";
+import { inspectSchema3History, schema3HistoryExitCode } from "../lib/scenes/schema3-history";
 
 async function main(): Promise<void> {
   const url = process.env.DATABASE_URL;
@@ -14,8 +14,8 @@ async function main(): Promise<void> {
   try {
     sql = postgres(url, { ssl: dbSsl(url), prepare: false, max: 1, connect_timeout: 8, idle_timeout: 2 });
     const result = await inspectSchema3History(sql);
-    console.log(JSON.stringify({ ...result, scope: "schema 3 rows visible to this role; -1 means questions is not an array; target identity and visibility are not verified" }, null, 2));
-    if (!result.available) process.exitCode = 2;
+    console.log(JSON.stringify({ ...result, scope: "schema 3 rows and any metadata mismatches visible to this role; -1 means questions is not an array; target identity and visibility are not verified" }, null, 2));
+    process.exitCode = schema3HistoryExitCode(result);
   } catch (error) {
     // Do not print URLs, credentials, database error text or server details.
     const code = (error as { code?: unknown })?.code;

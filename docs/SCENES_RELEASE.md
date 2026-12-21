@@ -51,3 +51,5 @@ UPDATE scene_index SET revision = revision + 1000;
 | `SCENE_DRAFT_USER_IDS` | 看得到草稿的帳號 id，逗號分隔。沒設就沒有人看得到。設在 Cloud Run 服務上，不寫進 repo |
 
 App 支援新的題型後，把它的 `schemaVersion` 加進 `lib/scenes/releases.ts` 的 `PUBLISHABLE_SCHEMAS`，才發佈得了。舊版 App 會略過看不懂的場面。
+
+目的地另受 `PUBLISHABLE_DESTINATIONS` 限制，目前只允許日本；澳洲稿件可保留為草稿，但不得發布、直接匯入為已發布，或透過回滾重新發布。混有澳洲草稿的整批發布會被拒絕，日本草稿也不會部分發布；既有場面仍可按原規則下架。澳洲必須等雙端學英文場面及該批內容、素材的發布條件完成，另行審查後才能擴充目的地清單。目的地限制與格式限制互相獨立，加入目的地不會自動開放 schema 4。

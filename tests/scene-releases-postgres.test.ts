@@ -81,6 +81,55 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.match(code!, /^[0-9a-f]{8}$/);
   });
 
+  await t.test("Australian schema 3 may be drafted but cannot publish with a Japanese scene", async () => {
+    await saveDraft(sql, pkg("jp-scene", 1), groups("jp-scene", "au-scene"));
+    await saveDraft(sql, pkg("au-scene", 1, "Australia", { destination: "australia" }), null);
+    const before = await numbers();
+    await assert.rejects(publishCatalog(sql, await draftCode()), hasCode("unpublishable_destination"));
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+    assert.deepEqual(new Set(await ids("draft")), new Set(["jp-scene", "au-scene"]));
+  });
+
+  await t.test("Australian bundled imports do not publish any scene", async () => {
+    await assert.rejects(importBundled(sql, [pkg("jp-scene", 1),
+      pkg("au-scene", 1, "Australia", { destination: "australia" })], groups("jp-scene", "au-scene")), hasCode("unpublishable_destination"));
+    assert.deepEqual(await ids("published"), []);
+    assert.deepEqual(await numbers(), [0, 0]);
+  });
+
+  await t.test("unknown destinations cannot be imported", async () => {
+    await assert.rejects(importBundled(sql, [pkg("future", 1, "Future", { destination: "future" })], groups("future")),
+      hasCode("unpublishable_destination"));
+    assert.deepEqual(await ids("published"), []);
+  });
+
+  await t.test("rollback refuses a historical Australian version before upload", async () => {
+    await importBundled(sql, [pkg("cafe", 1)], groups("cafe"));
+    await saveDraft(sql, pkg("cafe", 2), groups("cafe"));
+    await publishCatalog(sql, await draftCode());
+    const historic = pkg("cafe", 1, "Old Australia", { destination: "australia" });
+    await sql`UPDATE scene_releases SET destination = 'australia', package = ${sql.json(historic as never)}
+      WHERE scene_id = 'cafe' AND revision = 1`;
+    const before = await numbers();
+    let uploaded = false;
+    await assert.rejects(rollback(sql, "cafe", async () => { uploaded = true; }), hasCode("unpublishable_destination"));
+    assert.equal(uploaded, false);
+    assert.equal((await published("cafe")).revision, 2);
+    assert.deepEqual(await numbers(), before);
+  });
+
+  await t.test("an already-published Australian scene can still be withdrawn", async () => {
+    await release(pkg("cafe", 1));
+    const historic = pkg("cafe", 1, "Australia", { destination: "australia" });
+    await sql`UPDATE scene_releases SET destination = 'australia', package = ${sql.json(historic as never)}
+      WHERE scene_id = 'cafe' AND revision = 1`;
+    let uploaded = false;
+    assert.deepEqual(await rollback(sql, "cafe", async () => { uploaded = true; }), { withdrawn: true });
+    assert.equal(uploaded, false);
+    assert.deepEqual(await ids("published"), []);
+  });
+
   await t.test("every change moves the number of the catalogues it changes", async () => {
     await importBundled(sql, [pkg("cafe", 1)], groups("cafe"));
     assert.deepEqual(await numbers(), [1, 1]);

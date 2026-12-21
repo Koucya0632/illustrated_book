@@ -3,7 +3,9 @@ import test from "node:test";
 import type { RawScene } from "../lib/scenes/package";
 import { checkMobileContract } from "../lib/scenes/mobile-contract";
 
-const scene = () => ({ id: "fixture", schemaVersion: 4, audience: { primary: "student", also: ["travel"] }, questions: [{ id: "q", wordIds: ["door"],
+const localized = () => ({ "zh-Hant": "文", "zh-Hans": "文", en: "text" });
+const scene = () => ({ id: "fixture", schemaVersion: 4, audience: { primary: "student", also: ["travel"] }, questions: [{ id: "q", kind: "listening", goal: localized(), explanation: localized(),
+  choices: [{ id: "a", text: localized(), correct: true }], wordIds: ["door"],
   phrasings: [{ id: "q.p1", role: "first", speaker: "teacher", speed: "normal", ambience: false },
     { id: "q.p2", role: "review", speaker: "teacher", speed: "fast", ambience: true }] }] });
 const check = (value: unknown) => checkMobileContract(value as RawScene);
@@ -41,4 +43,18 @@ test("schema 4 rejects missing or malformed word IDs and phrasing roles", () => 
     q => { q.phrasings[0].audio = "clip.mp3"; },
   ];
   for (const edit of edits) { const value = scene(); edit(value.questions[0]); assert.throws(() => check(value)); }
+});
+
+
+test("schema 4 rejects question fields both mobile decoders require", () => {
+  const edits: ((q: any) => void)[] = [
+    q => { delete q.kind; }, q => { q.kind = "other"; },
+    q => { delete q.goal; }, q => { delete q.goal["zh-Hant"]; }, q => { q.goal.en = 3; },
+    q => { delete q.explanation; }, q => { q.explanation["zh-Hans"] = null; },
+    q => { delete q.choices; }, q => { q.choices = null; }, q => { q.choices = [null]; },
+    q => { delete q.choices[0].id; }, q => { q.choices[0].correct = "true"; },
+    q => { delete q.choices[0].text["zh-Hant"]; },
+  ];
+  for (const edit of edits) { const value = scene(); edit(value.questions[0]); assert.throws(() => check(value)); }
+  const withoutEnglish = scene(); delete (withoutEnglish.questions[0].goal as { en?: string }).en; check(withoutEnglish);
 });

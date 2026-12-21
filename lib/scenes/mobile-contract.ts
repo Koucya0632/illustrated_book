@@ -8,6 +8,14 @@ const speakers = new Set([
 /** Minimum fields both mobile decoders need for schema 4, checked on publication.
  * This is not a full client-schema, content, word-reference or media audit.
  */
+// Shape only: localization quality and whether a choice is correct require content review.
+function localized(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const text = value as Record<string, unknown>;
+  return typeof text["zh-Hant"] === "string" && typeof text["zh-Hans"] === "string" &&
+    (text.en == null || typeof text.en === "string");
+}
+
 export function checkMobileContract(scene: RawScene): void {
   if (scene.schemaVersion !== 4) return;
   if (!Array.isArray(scene.questions)) throw new Error(`${scene.id}: schema 4 requires questions`);
@@ -16,6 +24,13 @@ export function checkMobileContract(scene: RawScene): void {
     const wordIds = (question as typeof question & { wordIds?: unknown }).wordIds;
     if (!Array.isArray(wordIds) || wordIds.some(id => typeof id !== "string")) {
       throw new Error(`${question.id}: schema 4 requires wordIds as a list of strings`);
+    }
+    const fields = question as typeof question & { explanation?: unknown; choices?: unknown };
+    if ((question.kind !== "listening" && question.kind !== "screen") ||
+        !localized(question.goal) || !localized(fields.explanation) || !Array.isArray(fields.choices) ||
+        fields.choices.some(choice => !choice || typeof choice !== "object" ||
+          typeof choice.id !== "string" || typeof choice.correct !== "boolean" || !localized(choice.text))) {
+      throw new Error(`${question.id}: schema 4 requires mobile question kind, localized text and choices`);
     }
     if (!Array.isArray(question.phrasings) || question.phrasings.length === 0) {
       throw new Error(`${question.id}: schema 4 requires phrasings with a first role`);

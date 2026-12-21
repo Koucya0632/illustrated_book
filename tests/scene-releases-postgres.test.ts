@@ -110,6 +110,12 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
       await assert.rejects(publishCatalog(sql, await draftCode()), /phrasing IDs/i);
       assert.deepEqual(await ids("published"), []);
       Object.assign(question.phrasings[0], { id: "q.p1" });
+      const explanation = question.explanation;
+      Reflect.deleteProperty(question, "explanation");
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /mobile question/i);
+      assert.deepEqual(await ids("published"), []);
+      question.explanation = explanation;
       await saveDraft(sql, candidate, null);
       await publishCatalog(sql, await draftCode());
       assert.deepEqual(await ids("published"), ["jp-new"]);

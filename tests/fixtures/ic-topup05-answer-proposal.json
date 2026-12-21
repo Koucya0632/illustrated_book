@@ -1,0 +1,418 @@
+{
+  "schemaVersion": 4,
+  "id": "ic-card-top-up",
+  "revision": 1,
+  "destination": "japan",
+  "audience": {
+    "also": [
+      "student",
+      "working-holiday"
+    ],
+    "primary": "travel"
+  },
+  "access": "lifetime",
+  "questions": [
+    {
+      "id": "ic-card-top-up.topup-01",
+      "goal": {
+        "zh-Hant": "你想為交通卡加值，卡片已插入機台。請閱讀畫面並選擇操作。",
+        "zh-Hans": "你想为交通卡充值，卡片已插入机器。请阅读屏幕并选择操作。",
+        "en": "You want to top up your travel card, which is already inserted. Read the screen and choose an action."
+      },
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Select top-up",
+            "zh-Hans": "选择画面中的充值键",
+            "zh-Hant": "選畫面中的加值鍵"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Select cancel",
+            "zh-Hans": "选择取消",
+            "zh-Hant": "選取消"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Select print history",
+            "zh-Hans": "选择打印记录",
+            "zh-Hant": "選列印履歷"
+          }
+        }
+      ],
+      "phrasings": [],
+      "response": {
+        "action": {
+          "en": "Select top-up",
+          "zh-Hans": "选择画面中的充值键",
+          "zh-Hant": "選畫面中的加值鍵"
+        }
+      },
+      "kind": "screen",
+      "explanation": {
+        "zh-Hant": "請選擇加值。",
+        "zh-Hans": "已进入金额选择，尚未扣款。",
+        "en": "The amount selection opens; nothing has been charged."
+      },
+      "wordIds": [
+        "transit-ic-card"
+      ]
+    },
+    {
+      "id": "ic-card-top-up.topup-02",
+      "goal": {
+        "zh-Hant": "請為交通卡加值 1,000 円，閱讀畫面並選擇金額。",
+        "zh-Hans": "请为交通卡充值 1,000 日元，阅读屏幕并选择金额。",
+        "en": "Top up the travel card by ¥1,000. Read the screen and choose an amount."
+      },
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Select ¥1,000",
+            "zh-Hans": "选择 1,000 日元",
+            "zh-Hant": "選 1,000 円"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Select ¥500",
+            "zh-Hans": "选择 500 日元",
+            "zh-Hant": "選 500 円"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Select ¥2,000",
+            "zh-Hans": "选择 2,000 日元",
+            "zh-Hant": "選 2,000 円"
+          }
+        }
+      ],
+      "phrasings": [],
+      "response": {
+        "action": {
+          "en": "Select ¥1,000",
+          "zh-Hans": "选择 1,000 日元",
+          "zh-Hant": "選 1,000 円"
+        }
+      },
+      "kind": "screen",
+      "explanation": {
+        "zh-Hant": "請選擇 1,000 円。",
+        "zh-Hans": "画面提示投入 1,000 日元。",
+        "en": "The screen asks for ¥1,000."
+      }
+    },
+    {
+      "id": "ic-card-top-up.topup-03",
+      "goal": {
+        "zh-Hant": "已選擇 1,000 円，現金尚未投入。請閱讀畫面並選擇下一步。",
+        "zh-Hans": "已选择 1,000 日元，现金尚未投入。请阅读屏幕并选择下一步。",
+        "en": "¥1,000 is selected and no cash has been inserted. Read the screen and choose the next step."
+      },
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Insert a ¥1,000 note",
+            "zh-Hans": "放入 1,000 日元纸币",
+            "zh-Hant": "放入 1,000 円紙鈔"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Insert the card",
+            "zh-Hans": "放入卡片",
+            "zh-Hant": "放入卡片"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Take the card",
+            "zh-Hans": "取回卡片",
+            "zh-Hant": "取回卡片"
+          }
+        }
+      ],
+      "phrasings": [],
+      "response": {
+        "action": {
+          "en": "Insert a ¥1,000 note",
+          "zh-Hans": "放入 1,000 日元纸币",
+          "zh-Hant": "放入 1,000 円紙鈔"
+        }
+      },
+      "kind": "screen",
+      "explanation": {
+        "zh-Hant": "請投入 1,000 円紙鈔。",
+        "zh-Hans": "模拟充值完成，余额为 1,500 日元，卡片退出。",
+        "en": "The simulated top-up completes: balance ¥1,500 and card returned."
+      }
+    },
+    {
+      "id": "ic-card-top-up.topup-04",
+      "goal": {
+        "zh-Hant": "你正在使用交通卡加值機，請閱讀畫面並選擇下一步。",
+        "zh-Hans": "你正在使用交通卡充值机，请阅读屏幕并选择下一步。",
+        "en": "You are using a travel-card top-up machine. Read the screen and choose the next step."
+      },
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Take the card",
+            "zh-Hans": "取卡",
+            "zh-Hant": "取卡"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Insert another note",
+            "zh-Hans": "再投纸币",
+            "zh-Hant": "再投紙鈔"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Select ¥500",
+            "zh-Hans": "选择 500 日元",
+            "zh-Hant": "選 500 円"
+          }
+        }
+      ],
+      "phrasings": [],
+      "response": {
+        "action": {
+          "en": "Take the card",
+          "zh-Hans": "取卡",
+          "zh-Hant": "取卡"
+        }
+      },
+      "kind": "screen",
+      "explanation": {
+        "zh-Hant": "示例中卡片已到出口且沒有找零；請取回卡片。",
+        "zh-Hans": "示例中卡片已到出口且没有找零；取回卡片，画面保留完成摘要。",
+        "en": "In this example, the card is at the outlet and there is no change. Take the card; the completion summary remains visible."
+      },
+      "wordIds": [
+        "transit-ic-card"
+      ]
+    },
+    {
+      "id": "ic-card-top-up.topup-05",
+      "goal": {
+        "zh-Hant": "加值程序完成，請閱讀畫面並選出卡片餘額。",
+        "zh-Hans": "充值完成，请阅读屏幕并选择卡片余额。",
+        "en": "The top-up is complete. Read the screen and choose the card balance."
+      },
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "¥1,500",
+            "zh-Hans": "1,500 日元",
+            "zh-Hant": "1,500 円"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "¥500",
+            "zh-Hans": "500 日元",
+            "zh-Hant": "500 円"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "¥1,000",
+            "zh-Hans": "1,000 日元",
+            "zh-Hant": "1,000 円"
+          }
+        }
+      ],
+      "phrasings": [
+        {
+          "id": "ic-card-top-up.topup-05.draft-screen-p1",
+          "role": "first",
+          "speaker": "screen",
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "チャージ完了",
+            "detail": "元の残高  500円\nチャージ額  1,000円\n残額 1,500円",
+            "buttons": [],
+            "interaction": "read-only",
+            "choiceOrder": [
+              "b",
+              "c",
+              "a"
+            ]
+          }
+        },
+        {
+          "id": "ic-card-top-up.topup-05.draft-screen-p2",
+          "role": "review",
+          "speaker": "screen",
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "チャージ完了",
+            "detail": "残高 ¥1,500\n元の残高  500円\nチャージ額  1,000円",
+            "buttons": [],
+            "interaction": "read-only",
+            "choiceOrder": [
+              "a",
+              "c",
+              "b"
+            ]
+          }
+        },
+        {
+          "id": "ic-card-top-up.topup-05.draft-screen-p3",
+          "role": "review",
+          "speaker": "screen",
+          "speed": "normal",
+          "ambience": false,
+          "screen": {
+            "heading": "チャージ完了",
+            "detail": "元の残高  500円\nチャージ後残高 1,500円\nチャージ額  1,000円",
+            "buttons": [],
+            "interaction": "read-only",
+            "choiceOrder": [
+              "b",
+              "a",
+              "c"
+            ]
+          }
+        }
+      ],
+      "response": {
+        "answer": {
+          "en": "¥1,500",
+          "zh-Hans": "1,500 日元",
+          "zh-Hant": "1,500 円"
+        }
+      },
+      "kind": "screen",
+      "explanation": {
+        "zh-Hant": "加值後餘額是 1,500 円。",
+        "zh-Hans": "充值后的余额是 1,500 日元。",
+        "en": "The balance after top-up is ¥1,500."
+      },
+      "beforeQuestion": {
+        "zh-Hant": "加值程序完成，請閱讀畫面並選出卡片餘額。",
+        "zh-Hans": "充值完成，请阅读屏幕并选择卡片余额。",
+        "en": "The top-up is complete. Read the screen and choose the card balance."
+      },
+      "wordReveal": "afterResolution"
+    },
+    {
+      "id": "ic-card-top-up.topup-06",
+      "goal": {
+        "zh-Hant": "站務員在畫面指著旁邊的機器",
+        "zh-Hans": "站务员指向旁边的机器。",
+        "en": "A staff member points to the machine next to you."
+      },
+      "choices": [
+        {
+          "correct": true,
+          "id": "a",
+          "text": {
+            "en": "Use the machine next to you",
+            "zh-Hans": "使用旁边机器充值",
+            "zh-Hant": "使用旁邊機器加值"
+          }
+        },
+        {
+          "correct": false,
+          "id": "b",
+          "text": {
+            "en": "Buy a card at this counter",
+            "zh-Hans": "在此窗口购卡",
+            "zh-Hant": "從此窗口購卡"
+          }
+        },
+        {
+          "correct": false,
+          "id": "c",
+          "text": {
+            "en": "Leave the station",
+            "zh-Hans": "直接出站",
+            "zh-Hant": "直接出站"
+          }
+        }
+      ],
+      "phrasings": [
+        {
+          "text": "チャージは隣の機械でお願いします。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "id": "ic-card-top-up.topup-06.draft-p1",
+          "audio": "ic-card-top-up.topup-06.draft-p1.mp3"
+        },
+        {
+          "text": "入金は隣の機械をご利用ください。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "id": "ic-card-top-up.topup-06.draft-p2",
+          "audio": "ic-card-top-up.topup-06.draft-p2.mp3"
+        },
+        {
+          "text": "チャージでしたら隣の機械をご利用ください。",
+          "voice": "ja-JP-Chirp3-HD-Aoede",
+          "speed": "fast",
+          "ambience": true,
+          "id": "ic-card-top-up.topup-06.draft-p3",
+          "audio": "ic-card-top-up.topup-06.draft-p3.mp3"
+        }
+      ],
+      "response": {
+        "text": "隣の機械ですね。",
+        "audio": "ic-card-top-up.topup-06.response.mp3",
+        "voice": "ja-JP-Chirp3-HD-Orus"
+      },
+      "kind": "listening",
+      "explanation": {
+        "zh-Hant": "請使用旁邊的機器加值。回應：隣の機械ですね。",
+        "zh-Hans": "使用旁边机器充值。回应：隣の機械ですね。",
+        "en": "Use that machine to top up. Response: 隣の機械ですね。"
+      }
+    }
+  ],
+  "title": {
+    "zh-Hant": "交通卡加值機",
+    "zh-Hans": "交通卡充值机",
+    "en": "Travel-card top-up machine"
+  },
+  "summary": {
+    "zh-Hant": "在日本，以乘客身分練習閱讀虛構交通卡機台並聽懂站務員說明。",
+    "zh-Hans": "在日本，以乘客身份练习阅读虚构交通卡机器并听懂站务员说明。",
+    "en": "As a passenger in Japan, practise reading a fictional travel-card machine and understanding station staff."
+  }
+}

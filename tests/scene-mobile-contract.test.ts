@@ -3,9 +3,9 @@ import test from "node:test";
 import type { RawScene } from "../lib/scenes/package";
 import { checkMobileContract } from "../lib/scenes/mobile-contract";
 
-const scene = () => ({ id: "fixture", schemaVersion: 4, questions: [{ id: "q", wordIds: ["door"],
-  phrasings: [{ role: "first", speaker: "teacher", speed: "normal", ambience: false },
-    { role: "review", speaker: "teacher", speed: "fast", ambience: true }] }] });
+const scene = () => ({ id: "fixture", schemaVersion: 4, audience: { primary: "student", also: ["travel"] }, questions: [{ id: "q", wordIds: ["door"],
+  phrasings: [{ id: "q.p1", role: "first", speaker: "teacher", speed: "normal", ambience: false },
+    { id: "q.p2", role: "review", speaker: "teacher", speed: "fast", ambience: true }] }] });
 const check = (value: unknown) => checkMobileContract(value as RawScene);
 
 test("schema 4 accepts role and word ID shapes needed by both decoders", () => {
@@ -14,6 +14,18 @@ test("schema 4 accepts role and word ID shapes needed by both decoders", () => {
   const spoken = scene(); Object.assign(spoken.questions[0].phrasings[0], { text: "hello", voice: "test", audio: "clip.mp3" }); check(spoken);
   const silent = scene(); Object.assign(silent.questions[0].phrasings[0], { text: null, voice: null, audio: null }); check(silent);
   const legacy = { schemaVersion: 3 }; check(legacy);
+});
+
+test("schema 4 rejects audience and phrasing IDs the mobile decoders cannot read", () => {
+  const edits: ((value: any) => void)[] = [
+    s => { delete s.audience; }, s => { s.audience = null; }, s => { s.audience = {}; },
+    s => { s.audience.primary = "unknown"; }, s => { s.audience.also = null; },
+    s => { s.audience.also = ["unknown"]; }, s => { delete s.questions[0].id; },
+    s => { s.questions[0].id = null; }, s => { delete s.questions[0].phrasings[0].id; },
+    s => { s.questions[0].phrasings[0].id = 1; },
+  ];
+  for (const edit of edits) { const value = scene(); edit(value); assert.throws(() => check(value)); }
+  const withoutAlso = scene(); delete (withoutAlso.audience as { also?: string[] }).also; check(withoutAlso);
 });
 
 test("schema 4 rejects missing or malformed word IDs and phrasing roles", () => {

@@ -102,6 +102,15 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
       await assert.rejects(publishCatalog(sql, await draftCode()), /role/i);
       Object.assign(question.phrasings[0], { role: "first" });
       await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /audience/i);
+      assert.deepEqual(await ids("published"), []);
+      Object.assign(candidate.scene, { audience: { primary: "student", also: [] } });
+      Reflect.deleteProperty(question.phrasings[0], "id");
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /phrasing IDs/i);
+      assert.deepEqual(await ids("published"), []);
+      Object.assign(question.phrasings[0], { id: "q.p1" });
+      await saveDraft(sql, candidate, null);
       await publishCatalog(sql, await draftCode());
       assert.deepEqual(await ids("published"), ["jp-new"]);
     } finally {

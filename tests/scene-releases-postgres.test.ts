@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import postgres from "postgres";
-import { encodePackage, type RawScene, type ScenePackage } from "../lib/scenes/package";
+import { contentFile, encodePackage, type RawScene, type ScenePackage } from "../lib/scenes/package";
 import {
   SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled as realImportBundled, nextRevision, publishCatalog as realPublishCatalog, releaseRows, rollback,
   saveDraft as realSaveDraft, type PublishChange, type SceneGroup,
@@ -13,6 +13,7 @@ import { readPublicSceneObject } from "../lib/scenes/read-public-object";
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
 const text = (value: string) => ({ "zh-Hant": value, "zh-Hans": value, en: value });
+const fixtureClip = Buffer.from("old");
 
 function pkg(id: string, revision: number, title = id, change: Partial<RawScene> = {}): ScenePackage {
   return {
@@ -21,7 +22,7 @@ function pkg(id: string, revision: number, title = id, change: Partial<RawScene>
       schemaVersion: 3, id, revision, destination: "japan", access: "free",
       title: text(title), summary: text(""), questions: [], ...change,
     },
-    media: [{ name: `${id}.mp3`, file: `${"a".repeat(64)}.mp3`, bytes: 3 }],
+    media: [{ name: `${id}.mp3`, file: contentFile(fixtureClip, "mp3"), bytes: fixtureClip.length }],
   };
 }
 
@@ -33,6 +34,7 @@ const noRemove = async () => {};
 test("場面 releases", { skip: !databaseUrl }, async t => {
   const sql = postgres(databaseUrl!, { max: 4, onnotice: () => {} });
   const objects = new Map<string, Buffer>();
+  objects.set(contentFile(fixtureClip, "mp3"), fixtureClip);
   const remember = (pkg: ScenePackage) => { const { file, body } = encodePackage(pkg); objects.set(file, body); };
   const saveDraft: typeof realSaveDraft = async (db, pkg, groups) => { remember(pkg); return realSaveDraft(db, pkg, groups); };
   const importBundled: typeof realImportBundled = async (db, pkgs, groups) => { pkgs.forEach(remember); return realImportBundled(db, pkgs, groups); };
@@ -327,14 +329,18 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
   });
 
   await t.test("the pictures the apps were built with are those of the bundled scenes only", async () => {
-    const image = (name: string, digit: string) => ({ name, file: `${digit.repeat(64)}.jpg`, bytes: 1 });
+    const image = (name: string, digit: string) => {
+      const bytes = Buffer.from(digit), file = contentFile(bytes, "jpg");
+      objects.set(file, bytes);
+      return { name, file, bytes: bytes.length };
+    };
     const cafe = pkg("cafe", 1);
     cafe.media.push(image("bg-cafe", "b"));
     await importBundled(sql, [cafe], groups("cafe"));
     const revised = pkg("cafe", 2);
     revised.media.push(image("bg-cafe-night", "c"));
     await release(revised);
-    assert.deepEqual([...await bundledImages(sql)], [["bg-cafe", `${"b".repeat(64)}.jpg`]]);
+    assert.deepEqual([...await bundledImages(sql)], [["bg-cafe", contentFile(Buffer.from("b"), "jpg")]]);
   });
   await t.test("protected words cannot enter schema 3, including already persisted drafts and rollback", async () => {
     const q = { id: "cafe.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: "afterResolution" };
@@ -415,6 +421,90 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     objects.set(badObject.file, badObject.body);
     await sql`UPDATE scene_releases SET package_file = ${badObject.file} WHERE scene_id = 'cafe' AND status = 'draft'`;
     await assert.rejects(publishCatalog(sql, await draftCode()), /stored object differs/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+  });
+
+  await t.test("publication refuses a missing or changed media object and leaves both catalogues intact", async () => {
+    const bytes = Buffer.from("clip"), file = contentFile(bytes, "mp3");
+    const candidate = pkg("cafe", 1);
+    candidate.media = [{ name: "clip.mp3", file, bytes: bytes.length }];
+    await saveDraft(sql, candidate, groups("cafe"));
+    const before = await numbers(), code = await draftCode();
+    objects.delete(file);
+    await assert.rejects(publishCatalog(sql, code), /missing/);
+    objects.set(file, Buffer.from("wrong"));
+    await assert.rejects(publishCatalog(sql, code), /hash differs/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+    assert.equal((await releaseRows(sql))[0].status, "draft");
+    objects.set(file, bytes);
+    candidate.media[0].bytes = bytes.length + 1;
+    await saveDraft(sql, candidate, groups("cafe"));
+    await assert.rejects(publishCatalog(sql, await draftCode()), /size differs/);
+    assert.deepEqual(await ids("published"), []);
+    candidate.media[0].bytes = bytes.length;
+    await saveDraft(sql, candidate, groups("cafe"));
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual(await ids("published"), ["cafe"]);
+  });
+
+  await t.test("publication rejects a scene whose referenced clip is absent from the media list", async () => {
+    const question = { id: "cafe.q1", kind: "listening", goal: text(""), phrasings: [{ speaker: "staff", audio: "cafe.q1.mp3" }] };
+    const candidate = pkg("cafe", 1, "", { questions: [question] });
+    candidate.media = [];
+    await saveDraft(sql, candidate, groups("cafe"));
+    const before = await numbers();
+    await assert.rejects(publishCatalog(sql, await draftCode()), /cafe\.q1\.mp3/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+  });
+
+  await t.test("publication checks media concurrently with a bounded number of reads", async () => {
+    const candidate = pkg("cafe", 1);
+    candidate.media = Array.from({ length: 18 }, (_, i) => {
+      const bytes = Buffer.from(`clip-${i}`), file = contentFile(bytes, "mp3");
+      objects.set(file, bytes);
+      return { name: `clip-${i}.mp3`, file, bytes: bytes.length };
+    });
+    await saveDraft(sql, candidate, groups("cafe"));
+    let active = 0, maximum = 0;
+    await realPublishCatalog(sql, await draftCode(), undefined, async file => {
+      const bytes = objects.get(file);
+      if (!bytes) throw new Error(`missing ${file}`);
+      if (file.endsWith(".json")) return bytes;
+      active++; maximum = Math.max(maximum, active);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+      return bytes;
+    });
+    assert.ok(maximum > 1, `only ${maximum} simultaneous media reads`);
+    assert.ok(maximum <= 8, `${maximum} simultaneous media reads`);
+  });
+
+  await t.test("publication waits for the failed read batch and never starts the next batch", async () => {
+    const candidate = pkg("cafe", 1);
+    candidate.media = Array.from({ length: 12 }, (_, i) => {
+      const bytes = Buffer.from(`failure-${i}`), file = contentFile(bytes, "mp3");
+      objects.set(file, bytes);
+      return { name: `failure-${i}.mp3`, file, bytes: bytes.length };
+    });
+    await saveDraft(sql, candidate, groups("cafe"));
+    const before = await numbers();
+    let active = 0, started = 0;
+    await assert.rejects(realPublishCatalog(sql, await draftCode(), undefined, async file => {
+      const bytes = objects.get(file);
+      if (!bytes) throw new Error(`missing ${file}`);
+      if (file.endsWith(".json")) return bytes;
+      started++; active++;
+      try {
+        if (file === candidate.media[0].file) throw new Error("storage failure");
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return bytes;
+      } finally { active--; }
+    }), /storage failure/);
+    assert.equal(started, 8);
+    assert.equal(active, 0);
     assert.deepEqual(await numbers(), before);
     assert.deepEqual(await ids("published"), []);
   });

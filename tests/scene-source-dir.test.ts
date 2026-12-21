@@ -39,7 +39,7 @@ beforeEach(async () => {
   write("scenes/audio/post.q1.p1.mp3", "a clip");
   write("scenes/images/bg-post.jpg", await picture(200, 300));
   write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
-  write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/prop-parcel.png", "a prop");
+  write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/prop-parcel.png", await sharp({ create: { width: 10, height: 10, channels: 3, background: "red" } }).png().toBuffer());
   write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/Contents.json", "{}");
   for (const script of ["validate-scenes", "check-word-ids", "generate-scene-audio"]) {
     write(`scripts/scenes/${script}.mjs`, `console.log("ok ${script}", process.argv.slice(2).join(" "));`);
@@ -98,6 +98,28 @@ test("a new picture without a licence source is not pushed", async () => {
 test("a photo that is not 2:3 is refused", async () => {
   write("scenes/images/bg-post.jpg", await picture(300, 300));
   await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*2:3/);
+});
+
+test("a new image used both as a background and prop needs both position data and an accessible label", async () => {
+  for (const step of [
+    { background: "bg-post", props: ["bg-post"] },
+    { background: "bg-post", replies: [{ text: "action", meaning: text, fits: true, says: false, show: ["bg-post"] }] },
+  ]) {
+    write("scenes/post.json", JSON.stringify(scene({ stage: { steps: { "post.q1": step } } })));
+    write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
+    await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*label/);
+    write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, label, source } }));
+    const { pkg } = await readScene(ios, "scenes", "post", bundled());
+    const image = pkg.media.find(item => item.name === "bg-post");
+    assert.deepEqual(image?.backdrop, backdrop);
+    assert.deepEqual(image?.label, label);
+  }
+});
+
+test("a new picture's bytes must match its file extension", async () => {
+  const png = await sharp({ create: { width: 200, height: 300, channels: 3, background: "white" } }).png().toBuffer();
+  write("scenes/images/bg-post.jpg", png);
+  await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*format/);
 });
 
 test("a bundled picture's name cannot carry new bytes", async () => {

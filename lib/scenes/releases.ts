@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import type { LocalizedText } from "../scene-walk/content";
-import { encodePackage, shortCode, withRevision, type ScenePackage } from "./package";
+import { encodePackage, mediaNamesOf, shortCode, withRevision, type ScenePackage } from "./package";
 import { checkWordReveal } from "./word-reveal-guard";
 
 /** Formats some released app can play. A new 題型 is added here when its app version is out. */
@@ -164,7 +164,7 @@ export interface PublishChange {
  * what will change once nothing can refuse it.
  */
 export async function publishCatalog(sql: Sql, code: string, announce: (change: PublishChange) => void = () => {},
-  readPackage?: (file: string) => Promise<Buffer>): Promise<void> {
+  readObject?: (file: string) => Promise<Buffer>): Promise<void> {
   await change(sql, async tx => {
     const seen = await catalogFor(tx, "draft");
     if (seen.code !== code) throw new SceneReleaseError("wrong_code", `the draft catalogue is now ${seen.code}, not ${code}`);
@@ -183,6 +183,8 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       SELECT scene_id, revision, schema_version, destination, package_file, package
       FROM scene_releases WHERE status = 'draft' FOR UPDATE`;
     if (stored.length !== drafts.length) throw new Error("draft catalogue does not match stored packages");
+    // Only retain lengths, not the media themselves: large catalogues share clips and photos.
+    const verifiedMedia = new Map<string, Promise<number>>();
     for (const row of stored) {
       const entry = drafts.find(draft => draft.id === row.scene_id);
       const scene = row.package?.scene;
@@ -195,9 +197,9 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       // This checks the public object observed now. Storage is mutable and is not
       // locked by this DB transaction: later replacement or stale CDN bytes remain
       // unprotected until storage immutability or verified delivery is enforced.
-      if (!readPackage) throw new Error("cannot publish without reading the stored package");
+      if (!readObject) throw new Error("cannot publish without reading the stored package");
       if (!/^[0-9a-f]{64}\.json$/.test(row.package_file)) throw new Error(`${row.scene_id}: invalid stored object name`);
-      const bytes = await readPackage(row.package_file);
+      const bytes = await readObject(row.package_file);
       if (createHash("sha256").update(bytes).digest("hex") + ".json" !== row.package_file) {
         throw new Error(`${row.scene_id}: stored object hash differs from its name`);
       }
@@ -205,6 +207,44 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       try { object = JSON.parse(bytes.toString("utf8")) as ScenePackage; } catch { throw new Error(`${row.scene_id}: invalid stored package JSON`); }
       if (canonical(object) !== canonical(row.package)) throw new Error(`${row.scene_id}: stored object differs from database package`);
       checkWordReveal(object.scene);
+      if (!Array.isArray(object.media)) throw new Error(`${row.scene_id}: invalid media list`);
+      const byName = new Map<string, string>();
+      for (const media of object.media) {
+        if (!media || typeof media.name !== "string" || !media.name || byName.has(media.name) ||
+            typeof media.file !== "string" || !/^[0-9a-f]{64}\.(mp3|png|jpg)$/.test(media.file) ||
+            !Number.isSafeInteger(media.bytes) || media.bytes <= 0 || media.bytes > 5_000_000) {
+          throw new Error(`${row.scene_id}: invalid media metadata`);
+        }
+        byName.set(media.name, media.file);
+      }
+      const required = mediaNamesOf(object.scene);
+      for (const name of required.audio) {
+        if (!byName.get(name)?.endsWith(".mp3")) throw new Error(`${row.scene_id}: missing audio ${name} in media list`);
+      }
+      for (const name of required.images) {
+        if (!/\.(jpg|png)$/.test(byName.get(name) ?? "")) throw new Error(`${row.scene_id}: missing image ${name} in media list`);
+      }
+      // Bound both concurrent buffers and the time spent holding the catalogue lock.
+      // Wait for every read in a failed batch to settle before the transaction exits.
+      for (let offset = 0; offset < object.media.length; offset += 8) {
+        const batch = object.media.slice(offset, offset + 8);
+        const results = await Promise.allSettled(batch.map(async media => {
+          let task = verifiedMedia.get(media.file);
+          if (!task) {
+            task = (async () => {
+              const content = await readObject(media.file);
+              if (createHash("sha256").update(content).digest("hex") !== media.file.slice(0, 64)) {
+                throw new Error(`${row.scene_id}: media ${media.file} hash differs from its name`);
+              }
+              return content.length;
+            })();
+            verifiedMedia.set(media.file, task);
+          }
+          if (await task !== media.bytes) throw new Error(`${row.scene_id}: media ${media.file} size differs from the package`);
+        }));
+        const failure = results.find(result => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
+      }
     }
     // The last push may have come from a branch that does not have every scene.
     const listed = new Set(seen.groups.flatMap(group => group.scenes));

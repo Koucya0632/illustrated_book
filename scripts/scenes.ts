@@ -95,7 +95,7 @@ async function main() {
       case "rollback": {
         if (rest.length !== 1) throw new Error("rollback needs one scene id");
         const [id] = rest;
-        const result = await rollback(sql, id, async pkg => { await uploadScenes(storage, [{ pkg, files: new Map() }]); });
+        const result = await rollback(sql, id, async pkg => { await uploadScenes(storage, [{ pkg, files: new Map() }]); }, readSceneObject);
         console.log("withdrawn" in result ? `${id}: taken down` : `${id}: r${result.restoredFrom} is published again as r${result.revision}`);
         return;
       }

@@ -4,7 +4,7 @@ import test from "node:test";
 import postgres from "postgres";
 import { contentFile, encodePackage, type RawScene, type ScenePackage } from "../lib/scenes/package";
 import {
-  SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled as realImportBundled, nextRevision, publishCatalog as realPublishCatalog, releaseRows, rollback,
+  SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled as realImportBundled, nextRevision, publishCatalog as realPublishCatalog, releaseRows, rollback as realRollback,
   saveDraft as realSaveDraft, type PublishChange, type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
@@ -39,6 +39,11 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
   const saveDraft: typeof realSaveDraft = async (db, pkg, groups) => { remember(pkg); return realSaveDraft(db, pkg, groups); };
   const importBundled: typeof realImportBundled = async (db, pkgs, groups) => { pkgs.forEach(remember); return realImportBundled(db, pkgs, groups); };
   const publishCatalog: typeof realPublishCatalog = async (db, code, announce) => realPublishCatalog(db, code, announce, async file => {
+    const bytes = objects.get(file); if (!bytes) throw new Error(`missing ${file}`); return bytes;
+  });
+  const rollback: typeof realRollback = (db, id, upload) => realRollback(db, id, async pkg => {
+    await upload(pkg); remember(pkg);
+  }, async file => {
     const bytes = objects.get(file); if (!bytes) throw new Error(`missing ${file}`); return bytes;
   });
   const published = async (id: string) => {
@@ -279,6 +284,26 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.deepEqual(await rollback(sql, "cafe", noUpload), { revision: 4, restoredFrom: 1 });
     assert.deepEqual((await catalogFor(sql, "draft")).scenes.map(s => [s.revision, s.draft]), [[4, undefined]]);
     assert.equal(await nextRevision(sql, "cafe"), 5);
+  });
+
+  await t.test("rollback refuses missing or corrupt public media without changing published state", async () => {
+    await release(pkg("cafe", 1));
+    await release(pkg("cafe", 2, "second"));
+    const before = await catalogFor(sql, "published");
+    await assert.rejects(realRollback(sql, "cafe", noUpload), /without reading/);
+    assert.deepEqual(await catalogFor(sql, "published"), before);
+    await assert.rejects(realRollback(sql, "cafe", noUpload, async () => { throw new Error("missing package"); }), /missing package/);
+    assert.deepEqual(await catalogFor(sql, "published"), before);
+    const file = contentFile(fixtureClip, "mp3");
+    objects.delete(file);
+    await assert.rejects(rollback(sql, "cafe", noUpload), /missing/);
+    assert.deepEqual(await catalogFor(sql, "published"), before);
+    objects.set(file, Buffer.from("bad"));
+    await assert.rejects(rollback(sql, "cafe", noUpload), /hash differs/);
+    assert.deepEqual(await catalogFor(sql, "published"), before);
+    objects.set(file, fixtureClip);
+    await rollback(sql, "cafe", noUpload);
+    assert.equal((await published("cafe")).revision, 3);
   });
 
   await t.test("a failed upload leaves the published version alone", async () => {

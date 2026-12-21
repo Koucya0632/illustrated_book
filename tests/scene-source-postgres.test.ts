@@ -4,10 +4,23 @@ import test from "node:test";
 import postgres from "postgres";
 import { sceneById } from "../lib/scene-walk/content";
 import { createSceneSource } from "../lib/scene-walk/scene-source";
-import type { RawScene } from "../lib/scenes/package";
+import { encodePackage, type RawScene } from "../lib/scenes/package";
 import { publishedPackage } from "./fixtures/scenes/published-package";
-import { catalogFor, publishCatalog, rollback, saveDraft } from "../lib/scenes/releases";
+import { catalogFor, publishCatalog, rollback as realRollback, saveDraft } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
+
+const rollback: typeof realRollback = async (db, id, upload) => {
+  let readObject: ((file: string) => Promise<Buffer>) | undefined;
+  return realRollback(db, id, async pkg => {
+    await upload(pkg);
+    const encoded = encodePackage(pkg);
+    const fixture = publishedPackage(pkg.scene);
+    readObject = file => file === encoded.file ? Promise.resolve(encoded.body) : fixture.readObject(file);
+  }, file => {
+    if (!readObject) throw new Error("package not uploaded");
+    return readObject(file);
+  });
+};
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 const raw = JSON.parse(readFileSync("tests/fixtures/scenes/konbini-checkout.json", "utf8")) as RawScene;

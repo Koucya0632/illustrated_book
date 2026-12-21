@@ -26,7 +26,18 @@ function selfSigned(): { key: string; cert: string } {
   }
 }
 
-// Answers Postgres's SSLRequest, then counts the TLS handshakes that complete.
+// A Postgres ErrorResponse refusing the login (SQLSTATE 28P01).
+function refuseLogin(): Buffer {
+  const fields = Buffer.from("SFATAL\0VFATAL\0C28P01\0Mpassword authentication failed\0\0");
+  const head = Buffer.alloc(5);
+  head.write("E", 0);
+  head.writeInt32BE(4 + fields.length, 1);
+  return Buffer.concat([head, fields]);
+}
+
+// Answers Postgres's SSLRequest, counts the TLS handshakes that complete, and
+// refuses the login that follows. A clear error ends the client's query; a bare
+// hang-up makes postgres.js reconnect without end on Node 22.
 async function fakeDatabase() {
   const { key, cert } = selfSigned();
   let handshakes = 0;
@@ -35,7 +46,8 @@ async function fakeDatabase() {
     socket.once("data", () => {
       socket.write("S");
       const secure = new tls.TLSSocket(socket, { isServer: true, key, cert });
-      secure.on("secure", () => { handshakes++; secure.destroy(); });
+      secure.on("secure", () => { handshakes++; });
+      secure.once("data", () => secure.end(refuseLogin()));
       secure.on("error", () => socket.destroy());
     });
   });
@@ -62,7 +74,7 @@ async function connect(port: number, url: string): Promise<unknown> {
 
 const SUPABASE_URL = "postgres://postgres.ref:pw@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres";
 
-test("a remote database whose certificate the Supabase CA did not sign is refused", async () => {
+test("a remote database whose certificate the Supabase CA did not sign is refused", { timeout: 10_000 }, async () => {
   const db = await fakeDatabase();
   try {
     const error = (await connect(db.port, SUPABASE_URL)) as { code?: string } | null;
@@ -73,15 +85,15 @@ test("a remote database whose certificate the Supabase CA did not sign is refuse
   }
 });
 
-test("a database on this machine still accepts its own certificate", async () => {
+test("a database on this machine still accepts its own certificate", { timeout: 10_000 }, async () => {
   const db = await fakeDatabase();
   try {
-    // postgres.js reconnects once when the fake hangs up, so count at least one per URL.
+    // The login is refused only after TLS is up, so 28P01 means the certificate was accepted.
     for (const url of ["postgres://u:p@127.0.0.1:5432/d", "postgres://u:p@localhost:5432/d", "postgres://u:p@[::1]:5432/d"]) {
-      const before = db.handshakes();
-      await connect(db.port, url);
-      assert.ok(db.handshakes() > before, url);
+      const error = (await connect(db.port, url)) as { code?: string } | null;
+      assert.equal(error?.code, "28P01", url);
     }
+    assert.equal(db.handshakes(), 3);
   } finally {
     await db.close();
   }

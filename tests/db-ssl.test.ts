@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import tls from "node:tls";
 import test from "node:test";
 import postgres from "postgres";
@@ -104,4 +104,34 @@ test("the bundled Supabase CA is a CA certificate valid for at least another yea
   assert.equal(ca.ca, true);
   assert.match(ca.subject, /Supabase/);
   assert.ok(new Date(ca.validTo).getTime() > Date.now() + 365 * 24 * 3600 * 1000, `expires ${ca.validTo}`);
+});
+
+// Finished one-off releases whose exact bytes are pinned by sha256 in committed release
+// evidence under docs/releases; editing one breaks that plan's verification and rollback.
+// They still pass "require". Do not add to this list: a new script uses dbSsl.
+const FROZEN = new Set([
+  "scripts/correct-winter-postal-2026-10-kudasai-v2.mjs",
+  "scripts/prepare-travel-tokyo-2026-11-publish-plan.mjs",
+  "scripts/prepare-winter-checkout-2026-10.mjs",
+  "scripts/prepare-winter-food-2026-10.mjs",
+  "scripts/prepare-winter-postal-2026-10.mjs",
+  "scripts/prepare-winter-warmth-2026-11.mjs",
+]);
+
+// postgres.js's "require" encrypts without checking who answers. Scripts are often made by
+// copying an older one, so this keeps the weak setting from coming back.
+test("every script that opens a database connection goes through dbSsl", () => {
+  const weak = /ssl\s*:[^,}\n]*["'](?:require|prefer|allow)["']|rejectUnauthorized\s*:\s*false/;
+  const problems: string[] = [];
+  for (const dir of ["scripts", "evals"]) {
+    for (const name of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+      if (![".ts", ".mts", ".js", ".mjs", ".cjs"].includes(extname(name))) continue;
+      const file = join(dir, name);
+      if (FROZEN.has(file)) continue;
+      const source = readFileSync(file, "utf8");
+      if (weak.test(source)) problems.push(`${file}: unverified ssl setting`);
+      else if (/\bpostgres\(/.test(source) && !source.includes("dbSsl(")) problems.push(`${file}: postgres() without dbSsl`);
+    }
+  }
+  assert.deepEqual(problems, []);
 });

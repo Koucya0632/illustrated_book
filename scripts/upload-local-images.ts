@@ -21,6 +21,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { japanReleaseForImageUrl } from "../lib/storage/japan-release-media";
 import { isChubu01ImageUrl } from "../lib/storage/chubu01-media";
 import { WORD_IMAGE_CONTENT_TYPE, encodeWordImage } from "../lib/word-image-encode";
@@ -82,7 +83,7 @@ async function main() {
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const sql = postgres(dbUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(dbUrl, { ssl: dbSsl(dbUrl), prepare: false, max: 1 });
 
   try {
     const existing = await listExistingObjects();

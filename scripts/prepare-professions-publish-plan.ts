@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import sharp from "sharp";
 import { encodeWordImage } from "../lib/word-image-encode";
 
@@ -191,7 +192,7 @@ async function databasePreflight(entries: Entry[]) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) throw new Error("--check-db requires DATABASE_URL");
   const parsed = new URL(databaseUrl);
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   try {
     const ids = entries.map(({ id }) => id);
     const lowerWords = entries.map(({ word }) => word.toLowerCase());

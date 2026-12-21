@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { encodePackage, type RawScene } from "../lib/scenes/package";
 import { pushScenes, uploadScenes, type SceneStorage } from "../lib/scenes/push";
 import {
@@ -44,7 +45,7 @@ async function main() {
   const ios = resolve(values.ios ?? "../tuji-ios");
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
-  const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(url, { ssl: dbSsl(url), prepare: false, max: 1 });
   const some = (what: string) => {
     if (!rest.length) throw new Error(`${command} needs ${what}`);
     return rest;

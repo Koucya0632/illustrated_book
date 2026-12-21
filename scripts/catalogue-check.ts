@@ -10,6 +10,7 @@
 // unregistered, so it can gate a release checklist.
 
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { readCatalogueGaps } from "../lib/catalogue/sync";
 
 async function main() {
@@ -20,7 +21,7 @@ async function main() {
     return;
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(url).hostname);
-  const sql = postgres(url, { ssl: local ? false : "require", prepare: false, max: 1 });
+  const sql = postgres(url, { ssl: local ? false : dbSsl(url), prepare: false, max: 1 });
   try {
     const gaps = await sql.begin("read only", (tx) => readCatalogueGaps(tx));
     for (const topic of gaps.guardedTopics) {

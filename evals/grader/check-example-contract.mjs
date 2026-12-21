@@ -969,8 +969,11 @@ async function loadPublishedWordsFromDatabase(projectRoot) {
   const requireFromProject = createRequire(path.join(projectRoot, "package.json"));
   const postgresModule = requireFromProject("postgres");
   const postgres = postgresModule.default ?? postgresModule;
+  // The project's dbSsl checks the server certificate; postgres.js's "require" does not.
+  // Loading a .ts file needs Node 22.18 or later, or tsx.
+  const { dbSsl } = await import(pathToFileURL(path.join(projectRoot, "lib", "db-ssl.ts")).href);
   const sql = postgres(process.env.DATABASE_URL, {
-    ssl: "require",
+    ssl: dbSsl(process.env.DATABASE_URL),
     prepare: false,
     max: 1,
   });

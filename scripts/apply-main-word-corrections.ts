@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { applyMainWordCorrections } from "../lib/main-word-corrections";
 import { applyMainWordExamplePairs } from "../lib/main-word-example-pair-apply";
 
@@ -14,7 +15,7 @@ async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required");
 
-  const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(url, { ssl: dbSsl(url), prepare: false, max: 1 });
   try {
     const category = categoryArg(process.argv.slice(2));
     const scopedRows = category

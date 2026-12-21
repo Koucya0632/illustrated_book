@@ -12,6 +12,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { words as seedWords } from "../lib/words";
 
 // Host-agnostic on purpose: the assets are moving to their own domain, so the
@@ -29,7 +30,7 @@ if (!url) {
 }
 
 async function main() {
-  const sql = postgres(url!, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(url!, { ssl: dbSsl(url!), prepare: false, max: 1 });
   try {
     const rows = (await sql`
       SELECT id, image_url FROM words

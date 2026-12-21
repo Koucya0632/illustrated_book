@@ -37,6 +37,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -94,7 +95,8 @@ async function localJobs(dir: string): Promise<Job[]> {
 }
 
 async function dbJobs(): Promise<Job[]> {
-  const sql = postgres(envOrDie("DATABASE_URL"), { ssl: "require" });
+  const url = envOrDie("DATABASE_URL");
+  const sql = postgres(url, { ssl: dbSsl(url) });
   const rows = (await sql`
     SELECT id, image_url FROM words
     WHERE deleted_at IS NULL AND status = 'published'

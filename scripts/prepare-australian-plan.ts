@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { prepareAustralianPlan, preflightAustralianDatabase } from "../lib/catalogue/publish/australia-plan";
 
 const argv = process.argv.slice(2);
@@ -22,7 +23,7 @@ async function main() {
   if (argv.includes("--check-db")) {
     const databaseUrl = process.env.DATABASE_URL?.trim();
     if (!databaseUrl) throw new Error("--check-db requires DATABASE_URL");
-    const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+    const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
     try {
       databasePreflight = await preflightAustralianDatabase(sql, plan);
     } finally { await sql.end(); }

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl.ts";
 import sharp from "sharp";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -44,7 +45,7 @@ async function databasePreflight(entries) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   invariant(databaseUrl, "--check-db requires DATABASE_URL");
   const url = new URL(databaseUrl);
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   const ids = entries.map(({ id }) => id);
   const words = entries.map(({ word }) => word.toLowerCase());
   const english = entries.flatMap(({ examples }) => examples.map(({ en }) => en));

@@ -6,6 +6,7 @@
 // refuses a plan without one.
 
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { publishDescriptor } from "../lib/catalogue/publish/descriptor";
 import { prepareReleasePlan, writePublishPlan } from "../lib/catalogue/publish/prepare";
 import { databaseHostFingerprint } from "../lib/catalogue/publish/publish";
@@ -27,7 +28,7 @@ async function main() {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   const checkDb = process.argv.includes("--check-db");
   if (checkDb && !databaseUrl) throw new Error("--check-db requires DATABASE_URL");
-  const sql = checkDb ? postgres(databaseUrl!, { ssl: "require", prepare: false, max: 1 }) : null;
+  const sql = checkDb ? postgres(databaseUrl!, { ssl: dbSsl(databaseUrl!), prepare: false, max: 1 }) : null;
   try {
     const plan = await prepareReleasePlan(descriptor, {
       root,

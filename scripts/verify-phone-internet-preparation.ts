@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import ts from 'typescript';
 import postgres from 'postgres';
+import {dbSsl} from '../lib/db-ssl';
 import assert from 'node:assert/strict';
 import candidate from '../data/phone-internet-series-2026-10.json';
 import editorial from '../data/phone-internet-semantic-review-2026-10.json';
@@ -42,7 +43,7 @@ async function main(){
  // READ ONLY transaction, rather than relying on a mock SQL implementation.
  // The live topic query (lib/catalogue/topics.ts) with every current guard.
  const { readCatalogueTopics } = await import(pathToFileURL(new URL('../lib/catalogue/topics.ts', import.meta.url).pathname).href);
- const sql=postgres(process.env.DATABASE_URL!,{ssl:'require',prepare:false,max:1});
+ const sql=postgres(process.env.DATABASE_URL!,{ssl:dbSsl(process.env.DATABASE_URL!),prepare:false,max:1});
  try{await sql.begin('read only',async tx=>{
   const categories=await readCatalogueTopics(tx);
   assert.ok(categories.length>0);assert.equal(categories.some((c:any)=>c.id===candidate.series),false);

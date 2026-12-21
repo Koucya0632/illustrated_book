@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { auditCredits } from "../lib/credits/audit";
 
 async function main() {
@@ -8,7 +9,7 @@ async function main() {
   }
   // Credentials are supplied by the operator; no implicit .env loading or migration.
   if (!process.env.DATABASE_URL) throw new Error("Provide DATABASE_URL for the database to audit.");
-  const sql = postgres(process.env.DATABASE_URL, { max: 1, connect_timeout: 10, idle_timeout: 5 });
+  const sql = postgres(process.env.DATABASE_URL, { ssl: dbSsl(process.env.DATABASE_URL), max: 1, connect_timeout: 10, idle_timeout: 5 });
   try {
     const audit = await auditCredits(sql, args[1] as "sandbox" | "production");
     console.log(JSON.stringify(audit, null, 2));

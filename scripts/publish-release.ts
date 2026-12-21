@@ -15,6 +15,7 @@
 
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { publishDescriptor } from "../lib/catalogue/publish/descriptor";
 import {
   databaseHostFingerprint,
@@ -65,9 +66,9 @@ async function main() {
       ? { mode: "apply", confirmHost, confirmStorage, resume: resumeFile }
       : { mode: "dry-run" };
 
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   const lockSql = request.mode === "dry-run" ? undefined : postgres(databaseUrl, {
-    ssl: "require", prepare: false, max: 1, idle_timeout: 0, max_lifetime: null,
+    ssl: dbSsl(databaseUrl), prepare: false, max: 1, idle_timeout: 0, max_lifetime: null,
   });
   try {
     await publishRelease(planFile, request, {

@@ -1,6 +1,7 @@
 /** Read-only deployment gate. The operator supplies the intended host and DB
  * separately from the connection URL to catch accidental testing elsewhere. */
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { verifyAustralianAnswerRetention } from "../lib/catalogue/australian-answer-retention";
 
 class GuardCheckError extends Error {}
@@ -16,7 +17,7 @@ async function main() {
     throw new GuardCheckError("connection target does not match the explicitly expected host and database");
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
-  const sql = postgres(url, { max: 1, ssl: local ? false : "require", connect_timeout: 10 });
+  const sql = postgres(url, { max: 1, ssl: local ? false : dbSsl(url), connect_timeout: 10 });
   try {
     const problems = await sql.begin(async (tx) => {
       await tx`SET TRANSACTION READ ONLY`;

@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { SPANS_VERSION } from "../lib/example-spans";
 import { WORD_IMAGE_CONTENT_TYPE } from "../lib/word-image-encode";
 import {
@@ -1288,7 +1289,7 @@ async function main() {
   // must remain recoverable even if Storage credentials are temporarily down.
   if (!ROLLBACK_FILE) assertWriterConfigured();
   const storageTargetFingerprint = currentStorageTargetFingerprint();
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   try {
     if (ROLLBACK_FILE) {
       const manifestFile = actionManifestFile!;

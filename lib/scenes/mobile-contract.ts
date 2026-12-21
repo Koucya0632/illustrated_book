@@ -35,6 +35,26 @@ export function checkMobileContract(scene: RawScene): void {
     if (!Array.isArray(question.phrasings) || question.phrasings.length === 0) {
       throw new Error(`${question.id}: schema 4 requires phrasings with a first role`);
     }
+    const response = question.response as { text?: unknown; action?: unknown; answer?: unknown; audio?: unknown; voice?: unknown } | null | undefined;
+    if (!response || typeof response !== "object" || Array.isArray(response)) {
+      throw new Error(`${question.id}: schema 4 requires a mobile response`);
+    }
+    const nonblankLocalized = (value: unknown): boolean => {
+      if (!localized(value)) return false;
+      const text = value as Record<string, unknown>;
+      return [text["zh-Hant"], text["zh-Hans"], ...(text.en == null ? [] : [text.en])]
+        .every(part => typeof part === "string" && part.trim().length > 0) &&
+        (scene.destination !== "japan" || (typeof text.en === "string" && text.en.trim().length > 0));
+    };
+    const { text, action, answer, audio, voice } = response;
+    const silent = audio == null && voice == null;
+    const voiced = typeof audio === "string" && typeof voice === "string";
+    if ((!silent && !voiced) ||
+        (action != null && (!nonblankLocalized(action) || answer != null || text != null || !silent)) ||
+        (answer != null && (!nonblankLocalized(answer) || action != null || text != null || !silent)) ||
+        (action == null && answer == null && (typeof text !== "string" || !text.trim()))) {
+      throw new Error(`${question.id}: invalid schema 4 mobile response`);
+    }
     const roles = question.phrasings.map(phrasing =>
       (phrasing as (typeof phrasing & { role?: unknown }) | null)?.role);
     if (roles.some(role => role !== "first" && role !== "review") || !roles.includes("first")) {

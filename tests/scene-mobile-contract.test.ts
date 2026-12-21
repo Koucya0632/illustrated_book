@@ -5,7 +5,7 @@ import { checkMobileContract } from "../lib/scenes/mobile-contract";
 
 const localized = () => ({ "zh-Hant": "文", "zh-Hans": "文", en: "text" });
 const scene = () => ({ id: "fixture", schemaVersion: 4, audience: { primary: "student", also: ["travel"] }, questions: [{ id: "q", kind: "listening", goal: localized(), explanation: localized(),
-  choices: [{ id: "a", text: localized(), correct: true }], wordIds: ["door"],
+  choices: [{ id: "a", text: localized(), correct: true }], response: { text: "OK" }, wordIds: ["door"],
   phrasings: [{ id: "q.p1", role: "first", speaker: "teacher", speed: "normal", ambience: false },
     { id: "q.p2", role: "review", speaker: "teacher", speed: "fast", ambience: true }] }] });
 const check = (value: unknown) => checkMobileContract(value as RawScene);
@@ -57,4 +57,22 @@ test("schema 4 rejects question fields both mobile decoders require", () => {
   ];
   for (const edit of edits) { const value = scene(); edit(value.questions[0]); assert.throws(() => check(value)); }
   const withoutEnglish = scene(); delete (withoutEnglish.questions[0].goal as { en?: string }).en; check(withoutEnglish);
+});
+
+
+test("schema 4 requires a decodable response and paired voice and audio", () => {
+  const edits: ((q: any) => void)[] = [
+    q => { delete q.response; }, q => { q.response = null; }, q => { q.response = {}; },
+    q => { q.response.text = 123; }, q => { q.response.text = " "; },
+    q => { q.response.audio = "clip.mp3"; }, q => { q.response.voice = "voice"; },
+    q => { q.response.audio = 1; q.response.voice = "voice"; },
+    q => { q.response = { action: { "zh-Hant": "做", "zh-Hans": "做" }, text: "OK" }; },
+    q => { q.response = { action: { "zh-Hant": "", "zh-Hans": "做" } }; },
+    q => { q.response = { action: { "zh-Hant": "做", "zh-Hans": "做" }, audio: "a", voice: "b" }; },
+    q => { q.response = { answer: { "zh-Hant": "做", "zh-Hans": "做" }, action: { "zh-Hant": "做", "zh-Hans": "做" } }; },
+  ];
+  for (const edit of edits) { const value = scene(); edit(value.questions[0]); assert.throws(() => check(value)); }
+  const voiced = scene(); Object.assign(voiced.questions[0].response, { audio: "clip.mp3", voice: "voice" }); check(voiced);
+  const action = scene(); (action.questions[0] as any).response = { action: localized() }; check(action);
+  const answer = scene(); (answer.questions[0] as any).response = { answer: localized() }; check(answer);
 });

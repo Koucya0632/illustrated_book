@@ -116,6 +116,11 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
       await assert.rejects(publishCatalog(sql, await draftCode()), /mobile question/i);
       assert.deepEqual(await ids("published"), []);
       question.explanation = explanation;
+      Object.assign(question.response, { audio: "line.mp3" });
+      await saveDraft(sql, candidate, null);
+      await assert.rejects(publishCatalog(sql, await draftCode()), /mobile response/i);
+      assert.deepEqual(await ids("published"), []);
+      Reflect.deleteProperty(question.response, "audio");
       await saveDraft(sql, candidate, null);
       await publishCatalog(sql, await draftCode());
       assert.deepEqual(await ids("published"), ["jp-new"]);

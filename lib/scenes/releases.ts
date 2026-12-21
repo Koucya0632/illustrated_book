@@ -163,7 +163,8 @@ export interface PublishChange {
  * app, so a draft catalogue changed since then is refused. `announce` hears
  * what will change once nothing can refuse it.
  */
-export async function publishCatalog(sql: Sql, code: string, announce: (change: PublishChange) => void = () => {}): Promise<void> {
+export async function publishCatalog(sql: Sql, code: string, announce: (change: PublishChange) => void = () => {},
+  readPackage?: (file: string) => Promise<Buffer>): Promise<void> {
   await change(sql, async tx => {
     const seen = await catalogFor(tx, "draft");
     if (seen.code !== code) throw new SceneReleaseError("wrong_code", `the draft catalogue is now ${seen.code}, not ${code}`);
@@ -191,6 +192,19 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
         throw new Error(`${row.scene_id}: stored package metadata differs from draft catalogue`);
       }
       checkWordReveal(scene);
+      // This checks the public object observed now. Storage is mutable and is not
+      // locked by this DB transaction: later replacement or stale CDN bytes remain
+      // unprotected until storage immutability or verified delivery is enforced.
+      if (!readPackage) throw new Error("cannot publish without reading the stored package");
+      if (!/^[0-9a-f]{64}\.json$/.test(row.package_file)) throw new Error(`${row.scene_id}: invalid stored object name`);
+      const bytes = await readPackage(row.package_file);
+      if (createHash("sha256").update(bytes).digest("hex") + ".json" !== row.package_file) {
+        throw new Error(`${row.scene_id}: stored object hash differs from its name`);
+      }
+      let object: ScenePackage;
+      try { object = JSON.parse(bytes.toString("utf8")) as ScenePackage; } catch { throw new Error(`${row.scene_id}: invalid stored package JSON`); }
+      if (canonical(object) !== canonical(row.package)) throw new Error(`${row.scene_id}: stored object differs from database package`);
+      checkWordReveal(object.scene);
     }
     // The last push may have come from a branch that does not have every scene.
     const listed = new Set(seen.groups.flatMap(group => group.scenes));

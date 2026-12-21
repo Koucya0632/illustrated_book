@@ -23,8 +23,18 @@ import {
 } from "../lib/scenes/releases";
 import { checkSources, readGroups, readScene } from "../lib/scenes/source-dir";
 import { ensurePublicBucket, listPublicObjects, putPublicObject, removePublicObjects } from "../lib/storage/public-writer";
+import { publicObjectUrl } from "../lib/storage/public-objects";
 
 const BUNDLED = "Tuji/Resources/Scenes";
+
+async function readSceneObject(file: string): Promise<Buffer> {
+  if (!/^[0-9a-f]{64}\.(json|mp3|png|jpg)$/.test(file)) throw new Error("invalid scene object name");
+  const response = await fetch(publicObjectUrl("scene-media", `files/${file}`), { cache: "no-store", redirect: "error" });
+  if (!response.ok) throw new Error(`cannot read scene object: HTTP ${response.status}`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > 5_000_000) throw new Error("scene object exceeds the allowed size");
+  return bytes;
+}
 
 const storage: SceneStorage = {
   async stored() {
@@ -81,7 +91,7 @@ async function main() {
           if (from.join("\n") === to.join("\n")) return;
           for (const line of from) if (!to.includes(line)) console.log(`- ${line}`);
           for (const line of to) console.log(`${from.includes(line) ? " " : "+"} ${line}`);
-        });
+        }, readSceneObject);
         console.log("published");
         return;
       }

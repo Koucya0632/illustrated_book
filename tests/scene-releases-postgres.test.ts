@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import postgres from "postgres";
 import { encodePackage, type RawScene, type ScenePackage } from "../lib/scenes/package";
 import {
-  SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled, nextRevision, publishCatalog, releaseRows, rollback,
-  saveDraft, type PublishChange, type SceneGroup,
+  SceneReleaseError, bundledImages, catalogFor, discardDraft, importBundled as realImportBundled, nextRevision, publishCatalog as realPublishCatalog, releaseRows, rollback,
+  saveDraft as realSaveDraft, type PublishChange, type SceneGroup,
 } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 
@@ -30,6 +31,13 @@ const noRemove = async () => {};
 
 test("場面 releases", { skip: !databaseUrl }, async t => {
   const sql = postgres(databaseUrl!, { max: 4, onnotice: () => {} });
+  const objects = new Map<string, Buffer>();
+  const remember = (pkg: ScenePackage) => { const { file, body } = encodePackage(pkg); objects.set(file, body); };
+  const saveDraft: typeof realSaveDraft = async (db, pkg, groups) => { remember(pkg); return realSaveDraft(db, pkg, groups); };
+  const importBundled: typeof realImportBundled = async (db, pkgs, groups) => { pkgs.forEach(remember); return realImportBundled(db, pkgs, groups); };
+  const publishCatalog: typeof realPublishCatalog = async (db, code, announce) => realPublishCatalog(db, code, announce, async file => {
+    const bytes = objects.get(file); if (!bytes) throw new Error(`missing ${file}`); return bytes;
+  });
   const published = async (id: string) => {
     const [row] = await sql<{ revision: number; package: ScenePackage; package_file: string; restored_from: number | null }[]>`
       SELECT revision, package, package_file, restored_from FROM scene_releases WHERE scene_id = ${id} AND status = 'published'`;
@@ -389,6 +397,36 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     assert.deepEqual(await numbers(), before);
     assert.deepEqual(await ids("published"), []);
     assert.deepEqual((await releaseRows(sql)).map(row => row.status), ["draft", "draft"]);
+  });
+
+  await t.test("actual stored object must match its name and database package", async () => {
+    const good = pkg("cafe", 1);
+    await saveDraft(sql, good, groups("cafe"));
+    const original = encodePackage(good);
+    const before = await numbers();
+    objects.delete(original.file);
+    await assert.rejects(publishCatalog(sql, await draftCode()), /missing/);
+    objects.set(original.file, Buffer.from("corrupt"));
+    await assert.rejects(publishCatalog(sql, await draftCode()), /hash differs/);
+    const q = { id: "cafe.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: "afterResolution" };
+    const bad = pkg("cafe", 1, "bad", { questions: [q] });
+    const badObject = encodePackage(bad);
+    objects.set(badObject.file, badObject.body);
+    await sql`UPDATE scene_releases SET package_file = ${badObject.file} WHERE scene_id = 'cafe' AND status = 'draft'`;
+    await assert.rejects(publishCatalog(sql, await draftCode()), /stored object differs/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+  });
+
+  await t.test("different JSON object key order is accepted when bytes and semantic content match", async () => {
+    const candidate = pkg("cafe", 1);
+    await saveDraft(sql, candidate, groups("cafe"));
+    const bytes = Buffer.from(JSON.stringify({ media: candidate.media, scene: candidate.scene, packageVersion: 1 }));
+    const file = `${createHash("sha256").update(bytes).digest("hex")}.json`;
+    objects.set(file, bytes);
+    await sql`UPDATE scene_releases SET package_file = ${file} WHERE scene_id = 'cafe' AND status = 'draft'`;
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual(await ids("published"), ["cafe"]);
   });
 
 });

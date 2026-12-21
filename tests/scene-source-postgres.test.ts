@@ -4,7 +4,7 @@ import test from "node:test";
 import postgres from "postgres";
 import { sceneById } from "../lib/scene-walk/content";
 import { createSceneSource } from "../lib/scene-walk/scene-source";
-import type { RawScene } from "../lib/scenes/package";
+import { encodePackage, type RawScene } from "../lib/scenes/package";
 import { catalogFor, publishCatalog, rollback, saveDraft } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 
@@ -17,8 +17,9 @@ test("where a walk's scene comes from", { skip: !databaseUrl }, async t => {
   const bodiesRead = () => queries.filter(query => query.includes("package -> 'scene'")).length;
   const release = async (revision: number, title: string, id = raw.id) => {
     const scene = { ...raw, id, revision, title: { "zh-Hant": title, "zh-Hans": title } };
-    await saveDraft(sql, { packageVersion: 1, scene, media: [] }, [{ id: "town", title: raw.title, scenes: [...new Set([raw.id, id])] }]);
-    await publishCatalog(sql, (await catalogFor(sql, "draft")).code!);
+    const candidate = { packageVersion: 1 as const, scene, media: [] };
+        await saveDraft(sql, candidate, [{ id: "town", title: raw.title, scenes: [...new Set([raw.id, id])] }]);
+    await publishCatalog(sql, (await catalogFor(sql, "draft")).code!, undefined, async () => encodePackage(candidate).body);
   };
   const title = async (scene: Promise<{ title: { "zh-Hant": string } } | null>) => (await scene)?.title["zh-Hant"] ?? null;
 

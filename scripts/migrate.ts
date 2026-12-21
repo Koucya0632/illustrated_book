@@ -7,6 +7,7 @@
 // Skips gracefully if DATABASE_URL is not set (e.g. local dev without DB).
 
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { assertPublishedChoiceCoverage } from "../lib/study-choice-catalog";
 import { categories as seedCategories } from "../lib/categories";
 import { words as seedWords } from "../lib/words";
@@ -2718,7 +2719,7 @@ async function main() {
     return;
   }
   const sql = postgres(url, {
-    ssl: "require",
+    ssl: dbSsl(url),
     prepare: false,
     max: 1,
   });

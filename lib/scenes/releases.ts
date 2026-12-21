@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import type { LocalizedText } from "../scene-walk/content";
 import { encodePackage, shortCode, withRevision, type ScenePackage } from "./package";
+import { checkWordReveal } from "./word-reveal-guard";
 
 /** Formats some released app can play. A new 題型 is added here when its app version is out. */
 export const PUBLISHABLE_SCHEMAS = [3];
@@ -94,6 +95,10 @@ export function catalogCode(catalog: Pick<SceneCatalog, "groups" | "scenes">): s
 async function insertRelease(tx: postgres.TransactionSql, pkg: ScenePackage,
   row: { status: "draft" | "published"; bundled?: boolean; restoredFrom?: number }): Promise<string> {
   const { scene } = pkg;
+  checkWordReveal(scene);
+  if (row.status === "published" && !PUBLISHABLE_SCHEMAS.includes(scene.schemaVersion)) {
+    throw new SceneReleaseError("unpublishable_schema", `${scene.id}: schema cannot be published`);
+  }
   const { file } = encodePackage(pkg);
   await tx`INSERT INTO scene_releases
       (scene_id, revision, status, schema_version, destination, bundled, package, package_file, restored_from, published_at)
@@ -112,6 +117,7 @@ export async function nextRevision(sql: Reader, sceneId: string): Promise<number
 
 /** `groups` null leaves the draft channel's groups as they are. */
 export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[] | null): Promise<{ code: string }> {
+  checkWordReveal(pkg.scene);
   const { id, revision } = pkg.scene;
   return await change(sql, async tx => {
     const next = await nextRevision(tx, id);
@@ -128,6 +134,10 @@ export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[
 
 /** The 場面 the apps were built with, as revision 1. Once only. */
 export async function importBundled(sql: Sql, pkgs: ScenePackage[], groups: SceneGroup[]): Promise<void> {
+  for (const pkg of pkgs) {
+    checkWordReveal(pkg.scene);
+    if (!PUBLISHABLE_SCHEMAS.includes(pkg.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${pkg.scene.id}: schema cannot be published`);
+  }
   await change(sql, async tx => {
     const known = await tx<{ scene_id: string }[]>`
       SELECT DISTINCT scene_id FROM scene_releases WHERE scene_id = ANY(${pkgs.map(pkg => pkg.scene.id)})`;
@@ -166,6 +176,21 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       if (!PUBLISHABLE_SCHEMAS.includes(draft.schemaVersion)) {
         throw new SceneReleaseError("unpublishable_schema", `${draft.id}: no released app plays schema ${draft.schemaVersion}`);
       }
+    }
+    // Recheck persisted packages while holding the same transaction lock as publication.
+    const stored = await tx<{ scene_id: string; revision: number; schema_version: number; destination: string; package_file: string; package: ScenePackage }[]>`
+      SELECT scene_id, revision, schema_version, destination, package_file, package
+      FROM scene_releases WHERE status = 'draft' FOR UPDATE`;
+    if (stored.length !== drafts.length) throw new Error("draft catalogue does not match stored packages");
+    for (const row of stored) {
+      const entry = drafts.find(draft => draft.id === row.scene_id);
+      const scene = row.package?.scene;
+      if (!entry || !scene || row.package.packageVersion !== 1 || scene.id !== row.scene_id || scene.revision !== row.revision ||
+          scene.schemaVersion !== row.schema_version || scene.destination !== row.destination || entry.package !== row.package_file ||
+          entry.revision !== row.revision || entry.schemaVersion !== row.schema_version || entry.destination !== row.destination) {
+        throw new Error(`${row.scene_id}: stored package metadata differs from draft catalogue`);
+      }
+      checkWordReveal(scene);
     }
     // The last push may have come from a branch that does not have every scene.
     const listed = new Set(seen.groups.flatMap(group => group.scenes));
@@ -236,9 +261,14 @@ export async function rollback(sql: Sql, sceneId: string, upload: (pkg: ScenePac
 
     let restored: ScenePackage | null = null;
     if (before) {
-      const [row] = await tx<{ package: ScenePackage }[]>`
-        SELECT package FROM scene_releases WHERE scene_id = ${sceneId} AND revision = ${before.revision}`;
+      const [row] = await tx<{ package: ScenePackage; schema_version: number; destination: string }[]>`
+        SELECT package, schema_version, destination FROM scene_releases WHERE scene_id = ${sceneId} AND revision = ${before.revision}`;
+      if (!row?.package?.scene || row.package.packageVersion !== 1 || row.package.scene.id !== sceneId ||
+          row.package.scene.revision !== before.revision || row.package.scene.schemaVersion !== row.schema_version ||
+          row.package.scene.destination !== row.destination) throw new Error(`${sceneId}: stored rollback package metadata differs`);
       restored = withRevision(row.package, rows[0].revision + 1);
+      checkWordReveal(restored.scene);
+      if (!PUBLISHABLE_SCHEMAS.includes(restored.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${sceneId}: schema cannot be published`);
       await upload(restored);
     }
     // A draft was numbered to follow the version being rolled back.

@@ -327,4 +327,68 @@ test("場面 releases", { skip: !databaseUrl }, async t => {
     await release(revised);
     assert.deepEqual([...await bundledImages(sql)], [["bg-cafe", `${"b".repeat(64)}.jpg`]]);
   });
+  await t.test("protected words cannot enter schema 3, including already persisted drafts and rollback", async () => {
+    const q = { id: "cafe.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: "afterResolution" };
+    const bad = pkg("cafe", 1, "bad", { questions: [q] });
+    await assert.rejects(saveDraft(sql, bad, groups("cafe")), /wordReveal/);
+    await assert.rejects(importBundled(sql, [bad], groups("cafe")), /wordReveal/);
+    assert.deepEqual(await releaseRows(sql), []);
+    const good = pkg("cafe", 1);
+    await saveDraft(sql, good, groups("cafe"));
+    const code = await draftCode();
+    // Simulate an older validator storing an incompatible package without changing the catalogue metadata.
+    await sql`UPDATE scene_releases SET package = ${sql.json(bad as never)} WHERE scene_id = 'cafe' AND status = 'draft'`;
+    const before = await numbers();
+    await assert.rejects(publishCatalog(sql, code), /wordReveal/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+    assert.equal((await releaseRows(sql))[0].status, "draft");
+    await sql`UPDATE scene_releases SET package = ${sql.json(good as never)} WHERE scene_id = 'cafe' AND status = 'draft'`;
+    await publishCatalog(sql, code);
+    await release(pkg("cafe", 2));
+    await sql`UPDATE scene_releases SET package = ${sql.json(bad as never)} WHERE scene_id = 'cafe' AND revision = 1`;
+    let uploaded = false;
+    const prev = await numbers();
+    await assert.rejects(rollback(sql, "cafe", async () => { uploaded = true; }), /wordReveal/);
+    assert.equal(uploaded, false);
+    assert.deepEqual(await numbers(), prev);
+    assert.equal((await published("cafe")).revision, 2);
+  });
+
+  await t.test("published drafts must match persisted package metadata", async () => {
+    await saveDraft(sql, pkg("cafe", 1), groups("cafe"));
+    const code = await draftCode();
+    const mismatch = pkg("cafe", 1, "", { schemaVersion: 4 });
+    await sql`UPDATE scene_releases SET package = ${sql.json(mismatch as never)} WHERE scene_id = 'cafe' AND status = 'draft'`;
+    const before = await numbers();
+    await assert.rejects(publishCatalog(sql, code), /metadata differs/);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+  });
+
+  await t.test("unknown schema is draft-only and schema 3 null remains compatible", async () => {
+    const q = { id: "cafe.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: null };
+    await saveDraft(sql, pkg("cafe", 1, "", { schemaVersion: 99, questions: [q] }), groups("cafe"));
+    await assert.rejects(publishCatalog(sql, await draftCode()), hasCode("unpublishable_schema"));
+    await saveDraft(sql, pkg("cafe", 1, "", { questions: [q] }), groups("cafe"));
+    await publishCatalog(sql, await draftCode());
+    assert.deepEqual(await ids("published"), ["cafe"]);
+  });
+
+  await t.test("one unsafe legacy draft blocks the whole catalogue transaction", async () => {
+    await saveDraft(sql, pkg("cafe", 1), groups("cafe", "taxi"));
+    await saveDraft(sql, pkg("taxi", 1), groups("cafe", "taxi"));
+    const code = await draftCode();
+    const q = { id: "taxi.q", kind: "listening", goal: text(""), phrasings: [], wordReveal: "afterResolution" };
+    const bad = pkg("taxi", 1, "", { questions: [q] });
+    await sql`UPDATE scene_releases SET package = ${sql.json(bad as never)} WHERE scene_id = 'taxi' AND status = 'draft'`;
+    const before = await numbers();
+    let announced = false;
+    await assert.rejects(publishCatalog(sql, code, () => { announced = true; }), /wordReveal/);
+    assert.equal(announced, false);
+    assert.deepEqual(await numbers(), before);
+    assert.deepEqual(await ids("published"), []);
+    assert.deepEqual((await releaseRows(sql)).map(row => row.status), ["draft", "draft"]);
+  });
+
 });

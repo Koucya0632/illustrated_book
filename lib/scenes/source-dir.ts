@@ -9,6 +9,7 @@ import sharp from "sharp";
 import type { LocalizedText } from "../scene-walk/content";
 import { contentFile, mediaNamesOf, type Backdrop, type RawScene, type SceneMediaFile, type ScenePackage } from "./package";
 import type { SceneGroup } from "./releases";
+import { checkWordReveal } from "./word-reveal-guard";
 
 export type SceneDir = "scenes" | "Tuji/Resources/Scenes";
 
@@ -74,6 +75,7 @@ export async function readScene(iosRepo: string, dir: SceneDir, id: string,
   const root = join(iosRepo, dir);
   const scene = readJson<RawScene>(join(root, `${id}.json`));
   if (scene.id !== id) throw new Error(`${id}.json: its id is ${scene.id}`);
+  checkWordReveal(scene);
 
   const names = mediaNamesOf(scene);
   const files = new Map<string, Buffer>();

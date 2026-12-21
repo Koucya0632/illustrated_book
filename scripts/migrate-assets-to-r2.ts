@@ -19,6 +19,7 @@
  */
 import { createHash } from "node:crypto";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import {
   HeadBucketCommand,
   HeadObjectCommand,
@@ -52,7 +53,7 @@ const allowMissingTargets = argv.includes("--allow-missing-targets");
 function db() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
-  return postgres(url, { ssl: "require", max: 1 });
+  return postgres(url, { ssl: dbSsl(url), max: 1 });
 }
 
 /**

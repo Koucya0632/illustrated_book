@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { preflightCredits } from "../lib/credits/preflight";
 
 async function main() {
@@ -8,7 +9,7 @@ async function main() {
   }
   // Explicit operator credentials. Do not load an environment file or migrate.
   if (!process.env.DATABASE_URL) throw new Error("Provide DATABASE_URL for the database to inspect.");
-  const sql = postgres(process.env.DATABASE_URL, { max: 1, connect_timeout: 10, idle_timeout: 5 });
+  const sql = postgres(process.env.DATABASE_URL, { ssl: dbSsl(process.env.DATABASE_URL), max: 1, connect_timeout: 10, idle_timeout: 5 });
   try {
     const report = await preflightCredits(sql, args[1] as "sandbox" | "production");
     console.log(JSON.stringify(report, null, 2));

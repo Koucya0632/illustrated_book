@@ -24,6 +24,7 @@
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { WORD_IMAGE_CONTENT_TYPE, WORD_IMAGE_QUALITY } from "../lib/word-image-encode";
@@ -104,7 +105,8 @@ async function main() {
     envOrDie("SUPABASE_SERVICE_ROLE_KEY"),
   );
 
-  const sql = postgres(envOrDie("DATABASE_URL"), { ssl: "require" });
+  const url = envOrDie("DATABASE_URL");
+  const sql = postgres(url, { ssl: dbSsl(url) });
   const rows = (await sql<
     WordRow[]
   >`SELECT id, image_url FROM words WHERE deleted_at IS NULL AND status='published' ORDER BY id`) as unknown as WordRow[];

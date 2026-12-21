@@ -19,6 +19,7 @@ import path from "node:path";
 import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { prepareMainWordImageCandidate } from "../lib/main-word-image-replacement";
 import { japanReleaseForImageUrl, japanReleaseForMediaPath, japanReleaseMediaPath } from "../lib/storage/japan-release-media";
 import { chubu01ImagePath, isChubu01ImageUrl, isChubu01MediaPath } from "../lib/storage/chubu01-media";
@@ -90,8 +91,9 @@ async function rollback(manifestPath: string) {
     throw new Error("invalid or empty replacement manifest");
   }
 
-  const sql = postgres(envOrDie("DATABASE_URL"), {
-    ssl: "require",
+  const url = envOrDie("DATABASE_URL");
+  const sql = postgres(url, {
+    ssl: dbSsl(url),
     prepare: false,
     max: 1,
   });
@@ -169,7 +171,7 @@ async function main() {
   const databaseUrl = envOrDie("DATABASE_URL");
   const supabaseUrl = envOrDie("NEXT_PUBLIC_SUPABASE_URL");
   const serviceKey = envOrDie("SUPABASE_SERVICE_ROLE_KEY");
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });

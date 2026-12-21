@@ -2,10 +2,11 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl.ts";
 
 const candidates = JSON.parse(readFileSync("data/clothing-series-2026-09.json", "utf8")).entries;
 if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
-const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(process.env.DATABASE_URL, { ssl: dbSsl(process.env.DATABASE_URL), prepare: false, max: 1 });
 const ids = candidates.map(({ id }) => id);
 const english = candidates.map(({ word }) => word.toLowerCase());
 const japanese = candidates.map(({ ja }) => ja);

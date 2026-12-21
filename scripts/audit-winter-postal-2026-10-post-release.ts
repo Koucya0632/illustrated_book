@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import postgres from 'postgres';
+import {dbSsl} from '../lib/db-ssl';
 import ts from 'typescript';
 import sharp from 'sharp';
 import {SPANS_VERSION} from '../lib/example-spans';
@@ -57,7 +58,7 @@ if(correction)observations.correctionOverlay=correction;
 const dbEvidenceName=correction?'database-exact-v2-overlay.json':'database-exact.json';
 const keepHeaders=(h:Headers)=>Object.fromEntries(['age','cache-control','content-length','content-type','etag','last-modified','server','cf-cache-status','cf-ray','x-vercel-cache','x-nextjs-cache','date'].flatMap(k=>h.has(k)?[[k,h.get(k)]]:[]));
 if(!process.argv.includes('--http-only')){
-const sql=postgres(process.env.DATABASE_URL!,{ssl:'require',prepare:false,max:1});
+const sql=postgres(process.env.DATABASE_URL!,{ssl:dbSsl(process.env.DATABASE_URL!),prepare:false,max:1});
 try{
  const snapshot=await sql.begin('isolation level repeatable read read only',async tx=>{
   const queries:string[]=[];

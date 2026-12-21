@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 
 const ROOT = process.cwd();
 const CHECK_DB = process.argv.includes("--check-db");
@@ -127,7 +128,7 @@ async function databasePreflight(entries: Entry[]) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) throw new Error("--check-db requires DATABASE_URL");
   const parsed = new URL(databaseUrl);
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   const newEntries = entries.filter(({ id }) => id !== EXISTING_ID);
   const ids = entries.map(({ id }) => id);
   const newIds = newEntries.map(({ id }) => id);

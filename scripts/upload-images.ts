@@ -16,6 +16,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import {
   WORD_IMAGE_BUCKET_RULES,
   WORD_IMAGE_CONTENT_TYPE,
@@ -162,7 +163,7 @@ async function main() {
   const supabase = createClient(supabaseUrl, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const sql = postgres(dbUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(dbUrl, { ssl: dbSsl(dbUrl), prepare: false, max: 1 });
 
   try {
     await ensureBucket(supabase);

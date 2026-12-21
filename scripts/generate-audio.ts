@@ -25,6 +25,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import {
   assertAudioSelection,
   buildAudioArtifact,
@@ -189,7 +190,7 @@ async function main() {
   const options = parseAudioGenerationOptions(process.argv.slice(2));
 
   const dbUrl = envOrThrow("DATABASE_URL");
-  const sql = postgres(dbUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(dbUrl, { ssl: dbSsl(dbUrl), prepare: false, max: 1 });
 
   try {
     // Build the full job list: en-US + en-GB headwords, plus ja-JP terms.

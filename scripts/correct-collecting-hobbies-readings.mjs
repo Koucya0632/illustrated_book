@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import postgres from 'postgres';
+import {dbSsl} from '../lib/db-ssl.ts';
 const apply=process.argv.includes('--apply');
 const file='data/collecting-hobbies-reading-correction-2026-10.json';
 const bytes=fs.readFileSync(file),correction=JSON.parse(bytes);
@@ -14,7 +15,7 @@ const planFile='output/collecting-hobbies-publish-prep/publish-plan-'+correction
 assert.equal(createHash('sha256').update(fs.readFileSync(planFile)).digest('hex'),correction.basePlanSha256);
 const plan=JSON.parse(fs.readFileSync(planFile));
 for(const e of correction.entries){const w=plan.entries.find(p=>p.word.id===e.wordId)?.word;assert.ok(w);assert.equal(e.term,w.ja);assert.equal(e.before.reading,w.jaReading);assert.deepEqual(e.before.readingSegments,w.jaReadingSegments);assert.equal(e.after.readingSegments.map(s=>s.text).join(''),e.term);assert.equal(e.after.readingSegments.map(s=>s.ruby??s.text).join(''),e.after.reading);}
-const sql=postgres(process.env.DATABASE_URL,{ssl:'require',prepare:false,max:1,...(!apply?{connection:{default_transaction_read_only:'on'}}:{})});
+const sql=postgres(process.env.DATABASE_URL,{ssl:dbSsl(process.env.DATABASE_URL),prepare:false,max:1,...(!apply?{connection:{default_transaction_read_only:'on'}}:{})});
 try {
  const report={checkedAt:new Date().toISOString(),apply,fingerprint,correctionSha256:createHash('sha256').update(bytes).digest('hex'),entries:[]};
  await sql.begin(apply?'read write':'read only',async tx=>{

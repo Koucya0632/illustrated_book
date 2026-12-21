@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { isJapanTravelRelease, previouslyPublishedJapanWordIds } from "../lib/catalogue/japan-releases";
 import { chubu01DatabaseUrl } from "../lib/catalogue/publish/chubu01-publication";
 import { inspectDatabase, snapshotJapanCategories, snapshotJapanDependencies } from "../lib/catalogue/publish/database";
@@ -23,7 +24,7 @@ async function main() {
     throw new Error("Japan travel preparation requires the official Tuji R2 target");
   }
   await verifyJapanRetentionScope(process.env, release);
-  const sql = postgres(databaseUrl, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(databaseUrl, { ssl: dbSsl(databaseUrl), prepare: false, max: 1 });
   try {
     const plan = await sql.begin("isolation level repeatable read read only", async tx => {
       const transaction = tx as unknown as typeof sql;

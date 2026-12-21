@@ -1,11 +1,12 @@
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl";
 import { auditMainWordRows, type MainWordAuditRow } from "../lib/main-word-audit";
 
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is required");
 
-  const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
+  const sql = postgres(url, { ssl: dbSsl(url), prepare: false, max: 1 });
   try {
     const rows = await sql<MainWordAuditRow[]>`
       SELECT

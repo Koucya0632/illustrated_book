@@ -7,6 +7,7 @@ import type postgres from "postgres";
 import type { LocalizedText } from "../scene-walk/content";
 import { encodePackage, mediaNamesOf, shortCode, withRevision, type ScenePackage } from "./package";
 import { checkWordReveal } from "./word-reveal-guard";
+import { checkMobileContract } from "./mobile-contract";
 
 /** Formats some released app can play. A new 題型 is added here when its app version is out. */
 export const PUBLISHABLE_SCHEMAS = [3];
@@ -108,6 +109,7 @@ async function insertRelease(tx: postgres.TransactionSql, pkg: ScenePackage,
     throw new SceneReleaseError("unpublishable_schema", `${scene.id}: schema cannot be published`);
   }
   if (row.status === "published") checkPublishableDestination(scene.id, scene.destination);
+  if (row.status === "published") checkMobileContract(scene);
   const { file } = encodePackage(pkg);
   await tx`INSERT INTO scene_releases
       (scene_id, revision, status, schema_version, destination, bundled, package, package_file, restored_from, published_at)
@@ -147,6 +149,7 @@ export async function importBundled(sql: Sql, pkgs: ScenePackage[], groups: Scen
     checkWordReveal(pkg.scene);
     if (!PUBLISHABLE_SCHEMAS.includes(pkg.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${pkg.scene.id}: schema cannot be published`);
     checkPublishableDestination(pkg.scene.id, pkg.scene.destination);
+    checkMobileContract(pkg.scene);
   }
   await change(sql, async tx => {
     const known = await tx<{ scene_id: string }[]>`
@@ -261,6 +264,7 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
         throw new Error(`${row.scene_id}: stored package metadata differs from draft catalogue`);
       }
       checkWordReveal(scene);
+      checkMobileContract(scene);
       await verifyPublicPackage(row.package, row.package_file, row.scene_id, readObject, verifiedMedia);
     }
     // The last push may have come from a branch that does not have every scene.
@@ -342,6 +346,7 @@ export async function rollback(sql: Sql, sceneId: string, upload: (pkg: ScenePac
       checkWordReveal(restored.scene);
       if (!PUBLISHABLE_SCHEMAS.includes(restored.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${sceneId}: schema cannot be published`);
       checkPublishableDestination(sceneId, restored.scene.destination);
+      checkMobileContract(restored.scene);
       await upload(restored);
       await verifyPublicPackage(restored, encodePackage(restored).file, sceneId, readObject);
     }

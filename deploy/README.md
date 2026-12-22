@@ -6,6 +6,8 @@ a proxied CNAME to `ghs.googlehosted.com`. Configuration rules set SSL to Full f
 (Full, not Strict, so a missed Google certificate renewal does not take the site down) and turn
 off Browser Integrity Check for `/api/`. Two WAF custom rules block the 2026-11-19 crawler on
 non-`/api` paths. Bot Fight Mode must stay off, because it challenges the apps' API calls.
+The "Remove visitor IP headers" transform must stay off too: rate limits read the visitor from
+`CF-Connecting-IP` (`lib/http/client-ip.ts`), and without it everyone shares Cloudflare's addresses.
 
 Every push to `main` runs `.github/workflows/deploy-cloud-run.yml`. Cloud Build builds the
 image from `Dockerfile`, which runs `scripts/migrate.ts` against production before

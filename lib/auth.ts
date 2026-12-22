@@ -12,6 +12,10 @@ const ENCODER = new TextEncoder();
 export const ADMIN_COOKIE = "eepd_admin";
 const ADMIN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
+/** Marks a browser that has signed in as admin before. It grants nothing but its own login limit. */
+export const ADMIN_DEVICE_COOKIE = "eepd_admin_device";
+const ADMIN_DEVICE_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+
 // HMAC signing key for the admin cookie. Prefer ADMIN_SECRET so rotating the
 // admin password doesn't invalidate every signed cookie, and a leaked HMAC key
 // doesn't hand over the login password. Fall back to ADMIN_PASSWORD so
@@ -45,25 +49,37 @@ async function hmac(key: string, data: string): Promise<string> {
   return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export async function mintAdminToken(): Promise<string> {
+// `<expiry>.<hmac>`. The purpose is signed too, so one kind of token never passes as the other.
+async function mintToken(purpose: string, ttlMs: number): Promise<string> {
   const key = signingKey();
   if (!key) throw new Error("ADMIN_SECRET (or ADMIN_PASSWORD) not set");
-  const expiry = String(Date.now() + ADMIN_TTL_MS);
-  const sig = await hmac(key, expiry);
+  const expiry = String(Date.now() + ttlMs);
+  const sig = await hmac(key, purpose + expiry);
   return `${expiry}.${sig}`;
 }
 
-export async function verifyAdminToken(token: string | undefined): Promise<boolean> {
+async function verifyToken(purpose: string, token: string | undefined): Promise<boolean> {
   if (!token) return false;
   const key = signingKey();
   if (!key) return false;
   const [expiry, sig] = token.split(".");
   if (!expiry || !sig) return false;
-  if (Number(expiry) < Date.now()) return false;
-  const expected = await hmac(key, expiry);
+  // Digits only: anything else is NaN, which no expiry check catches, and could smuggle in a purpose.
+  if (!/^\d+$/.test(expiry) || Number(expiry) < Date.now()) return false;
+  const expected = await hmac(key, purpose + expiry);
   return timingSafeEqual(expected, sig);
 }
 
+// The session signs a bare expiry, which keeps the cookies already issued valid.
+export const mintAdminToken = () => mintToken("", ADMIN_TTL_MS);
+export const verifyAdminToken = (token: string | undefined) => verifyToken("", token);
+export const mintAdminDeviceToken = () => mintToken("device:", ADMIN_DEVICE_TTL_MS);
+export const verifyAdminDeviceToken = (token: string | undefined) => verifyToken("device:", token);
+
 export function cookieMaxAgeSeconds(): number {
   return Math.floor(ADMIN_TTL_MS / 1000);
+}
+
+export function deviceCookieMaxAgeSeconds(): number {
+  return Math.floor(ADMIN_DEVICE_TTL_MS / 1000);
 }

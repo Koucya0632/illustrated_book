@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { getSql } from "@/lib/db";
 import {
   ANALYTICS_EVENT_MAX_BODY_BYTES,
+  eventRateRules,
   parseAnalyticsEvent,
 } from "@/lib/analytics-event";
-import { clientIpHash, hitRateLimit } from "@/lib/ratelimit";
+import { clientIpHash, firstRefusal } from "@/lib/ratelimit";
 import { readLimitedJson, RequestBodyTooLargeError } from "@/lib/request-body";
 
 export const runtime = "nodejs";
@@ -14,20 +15,15 @@ export async function POST(req: Request) {
   if (!sql) return NextResponse.json({ ok: true }); // silently no-op without DB
 
   const hash = clientIpHash(req);
-  for (const rule of [
-    { bucket: `events:ip:${hash}`, windowSeconds: 60, limit: 120, failClosed: true },
-    { bucket: "events:global", windowSeconds: 86_400, limit: 10_000, failClosed: true },
-  ]) {
-    const rate = await hitRateLimit(rule);
-    if (!rate.available) {
-      return NextResponse.json({ error: "rate limiter unavailable" }, { status: 503 });
-    }
-    if (!rate.ok) {
-      return NextResponse.json(
-        { error: "rate_limited" },
-        { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
-      );
-    }
+  const refused = await firstRefusal(eventRateRules(hash));
+  if (refused && !refused.available) {
+    return NextResponse.json({ error: "rate limiter unavailable" }, { status: 503 });
+  }
+  if (refused) {
+    return NextResponse.json(
+      { error: "rate_limited" },
+      { status: 429, headers: { "Retry-After": String(refused.retryAfterSeconds) } },
+    );
   }
 
   let raw: unknown;

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseAnalyticsEvent } from "../lib/analytics-event";
+import { eventRateRules, parseAnalyticsEvent } from "../lib/analytics-event";
+import { firstRefusal } from "../lib/ratelimit";
+import { memoryLimiter } from "./helpers/memory-limiter";
 
 test("valid legacy event keeps the web platform default", () => {
   const result = parseAnalyticsEvent({ type: "view", wordId: "apple", sessionId: "s1" });
@@ -48,3 +50,12 @@ for (const type of ["scene_walk_done_shown", "scene_walk_done_tapped", "scene_wa
     });
   });
 }
+
+test("one address sending all day does not use up everyone's daily events", async () => {
+  const clock = { seconds: 0 };
+  const hit = memoryLimiter(clock);
+  for (; clock.seconds < 86_000; clock.seconds += 5) {
+    for (let i = 0; i < 10; i++) await firstRefusal(eventRateRules("flooder"), hit);
+  }
+  assert.equal(await firstRefusal(eventRateRules("someone-else"), hit), null);
+});

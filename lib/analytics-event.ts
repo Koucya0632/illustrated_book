@@ -1,6 +1,15 @@
 import { isClientPlatform } from "./client-platforms";
+import type { RateRule } from "./ratelimit";
 
 export const ANALYTICS_EVENT_MAX_BODY_BYTES = 4_096;
+
+export function eventRateRules(ipHash: string): RateRule[] {
+  return [
+    { bucket: `events:ip:${ipHash}`, windowSeconds: 60, limit: 120, failClosed: true },
+    { bucket: `events:ip-day:${ipHash}`, windowSeconds: 86_400, limit: 1_000, failClosed: true },
+    { bucket: "events:global", windowSeconds: 86_400, limit: 10_000, failClosed: true },
+  ];
+}
 
 const VALID_TYPES = new Set([
   "view", "favorite", "pronounce",

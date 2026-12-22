@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, readFileSync } from "node:fs";
+import { NextRequest } from "next/server";
+import { createAdminLoginHandler } from "../lib/admin-login";
+import { eventRateRules } from "../lib/analytics-event";
+import { firstRefusal, type RateResult, type RateRule } from "../lib/ratelimit";
+import { memoryLimiter } from "./helpers/memory-limiter";
 
 // This assertion reaches into the sibling iOS checkout, which exists on a developer
 // machine and does not exist on CI, where only this repository is cloned. It passed for
@@ -28,13 +33,25 @@ test("billing writers persist ordering and account-binding fields", (t) => {
   assert.match(answerRoute, /studyAnswerOwnerMatches\(body\.ownerUserId, userId\)/);
 });
 
-test("anonymous writes and admin login use fail-closed rate limits", () => {
-  for (const relative of ["../app/api/events/route.ts", "../app/api/auth/login/route.ts"]) {
-    const source = readFileSync(new URL(relative, import.meta.url), "utf8");
-    assert.match(source, /failClosed: true/);
-    assert.match(source, /rate\.available/);
-    assert.match(source, /readLimitedJson/);
-  }
+test("anonymous writes and admin login are refused while the rate limiter is down", async () => {
+  process.env.ADMIN_PASSWORD = "right";
+  const down = async (rule: RateRule): Promise<RateResult> =>
+    ({ ok: !rule.failClosed, bucket: rule.bucket, count: 0, limit: rule.limit, retryAfterSeconds: 1, available: false });
+  const login = await createAdminLoginHandler({ rateLimit: down })(
+    new NextRequest("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ password: "right" }) }),
+  );
+  assert.equal(login.status, 503);
+  assert.equal((await firstRefusal(eventRateRules("someone"), down))?.available, false);
+});
+
+test("anonymous writes and admin login cap the request body", async () => {
+  process.env.ADMIN_PASSWORD = "right";
+  const login = await createAdminLoginHandler({ rateLimit: memoryLimiter() })(
+    new NextRequest("http://localhost/api/auth/login", { method: "POST", body: JSON.stringify({ password: "x".repeat(2_000) }) }),
+  );
+  assert.equal(login.status, 413);
+  const events = readFileSync(new URL("../app/api/events/route.ts", import.meta.url), "utf8");
+  assert.match(events, /readLimitedJson/);
 });
 
 test("database schema enforces analytics field ceilings", () => {

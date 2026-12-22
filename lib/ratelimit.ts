@@ -9,6 +9,7 @@
 
 import { createHash } from "crypto";
 import { getSql } from "@/lib/db";
+import { clientIp } from "@/lib/http/client-ip";
 
 export interface RateRule {
   /** Stable key, e.g. `atlas-ai:user:<uuid>`. */
@@ -77,13 +78,24 @@ export async function hitRateLimit(rule: RateRule): Promise<RateResult> {
   }
 }
 
+/**
+ * Hit `rules` in order and return the first that refuses, or null. Put a caller's own
+ * limit before a shared one: a caller over its own limit then uses none of the shared one.
+ */
+export async function firstRefusal(
+  rules: RateRule[],
+  hit: (rule: RateRule) => Promise<RateResult> = hitRateLimit,
+): Promise<RateResult | null> {
+  for (const rule of rules) {
+    const rate = await hit(rule);
+    if (!rate.ok) return rate;
+  }
+  return null;
+}
+
 /** Short, non-reversible hash of the client IP for per-IP buckets. */
 export function clientIpHash(req: Request): string {
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    "unknown";
-  return createHash("sha256").update(ip).digest("hex").slice(0, 16);
+  return createHash("sha256").update(clientIp(req)).digest("hex").slice(0, 16);
 }
 
 /** Drop counter rows for windows that have long since rolled over. */

@@ -4,6 +4,7 @@
 // suit serverless functions.
 
 import postgres from "postgres";
+import { oneQueryPerConnection } from "./db-pipeline";
 import { dbSsl } from "./db-ssl";
 import { watchTransactions, type TransactionWatch } from "./db-watch";
 
@@ -14,7 +15,7 @@ export function getSql(): ReturnType<typeof postgres> | null {
   if (cached) return cached;
   const url = process.env.DATABASE_URL;
   if (!url) return null;
-  cached = postgres(url, {
+  const pool = postgres(url, {
     // 15 connections per Fluid Compute worker. The /study/queue route
     // fans out 4 helpers in parallel, one of which itself fans out
     // internal counts — peak intra-request concurrency is ~7. At max=5
@@ -44,8 +45,9 @@ export function getSql(): ReturnType<typeof postgres> | null {
   });
   // Log long-held and long-waiting transactions (lib/db-watch.ts). The timer
   // never keeps a process alive, and only runs inside the Next server.
-  transactions = watchTransactions(cached as unknown as Parameters<typeof watchTransactions>[0]);
+  transactions = watchTransactions(pool as unknown as Parameters<typeof watchTransactions>[0]);
   if (process.env.NEXT_RUNTIME) setInterval(() => transactions?.check(), 15_000).unref();
+  cached = oneQueryPerConnection(pool);
   return cached;
 }
 

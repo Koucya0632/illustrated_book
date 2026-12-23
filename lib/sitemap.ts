@@ -1,8 +1,7 @@
 // XML for the public sitemap (app/sitemap.xml/route.ts).
 //
-// The sitemap was a `sitemap.ts` metadata route, but Next doesn't compress
-// metadata routes, so its ~360 KB of XML left Cloud Run uncompressed on every
-// crawl. A Route Handler can compress it (lib/http/compress.ts); this writes
+// The sitemap was a `sitemap.ts` metadata route until Next left its ~360 KB of
+// XML uncompressed on every crawl (it compresses them since 16.4.6). This writes
 // the same XML Next's resolveSitemap did (tests/sitemap.test.ts compares them).
 
 /** The fields Tuji uses. Add one here and in renderSitemap together. */

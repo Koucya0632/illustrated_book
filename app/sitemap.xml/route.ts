@@ -1,14 +1,12 @@
 import { unstable_cache } from "next/cache";
 import { getCategoriesFromDb } from "@/lib/categories-db";
 import { getAllWords } from "@/lib/data";
-import { compressedResponse } from "@/lib/http/compress";
 import { SITE_URL, isPublicTopicCategory } from "@/lib/site";
 import { renderSitemap, type SitemapEntry } from "@/lib/sitemap";
 import { loadTravelSite } from "@/lib/travel/site";
 
-// Compression follows each request's Accept-Encoding, so the response is built
-// per request. The XML is cached for a day, as the metadata route's
-// `revalidate = 86400` did: the catalogue changes a few times a week at most.
+// The XML is cached for a day, as the metadata route's `revalidate = 86400` did:
+// the catalogue changes a few times a week at most.
 export const dynamic = "force-dynamic";
 
 async function sitemapEntries(): Promise<SitemapEntry[]> {
@@ -57,8 +55,8 @@ const sitemapXml = unstable_cache(async () => renderSitemap(await sitemapEntries
   revalidate: 86400,
 });
 
-export async function GET(req: Request) {
-  return compressedResponse(await sitemapXml(), req, {
+export async function GET() {
+  return new Response(await sitemapXml(), {
     headers: {
       "Content-Type": "application/xml",
       "Cache-Control": "public, max-age=0, must-revalidate",

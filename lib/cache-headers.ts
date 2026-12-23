@@ -1,4 +1,8 @@
-// ETag + 304 helpers for public GET endpoints (compression: lib/http/compress.ts).
+// ETag + 304 helpers for public GET endpoints.
+//
+// Bodies leave here uncompressed. Next gzips Route Handler responses itself and
+// drops any Content-Encoding a handler sets, so compressing here would send
+// bytes nobody can read.
 //
 // Most static public routes use `next.config.js`. Catalogue routes pass
 // `cacheCatalogue` so only successes and 304s are cacheable; a fixed config
@@ -11,7 +15,6 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { normalizeUiLang, type LearningDirection, type UiLang } from "./settings";
 import { destinationScopeOf, learningDirectionFor, type DestinationId } from "./destinations";
-import { chooseEncoding, encodeBody } from "./http/compress";
 
 export const CATALOGUE_CLIENT_CACHE = "public, max-age=60";
 export const CATALOGUE_EDGE_CACHE = "public, s-maxage=300, stale-while-revalidate=3600";
@@ -27,10 +30,10 @@ export function etagMatches(ifNoneMatch: string | null, etag: string): boolean {
 
 export function publicJson(payload: unknown, req: Request, cacheCatalogue = false, noStore = false): Response {
   const body = JSON.stringify(payload);
-  const strongEtag = `"${createHash("sha1").update(body).digest("base64").slice(0, 22)}"`;
-  const { encoding, vary } = chooseEncoding(body, req);
-  // An encoded body is a different byte sequence, so its tag is weak.
-  const etag = encoding ? `W/${strongEtag}` : strongEtag;
+  // Weak: the same tag names the gzipped and the plain body.
+  const etag = `W/"${createHash("sha1").update(body).digest("base64").slice(0, 22)}"`;
+  // Next adds this only where it compresses; a 304 has to say it too.
+  const vary = { Vary: "Accept-Encoding" };
   const cacheHeaders: Record<string, string> = noStore ? {
     "Cache-Control": "no-store",
     "Vercel-CDN-Cache-Control": "no-store",
@@ -43,12 +46,11 @@ export function publicJson(payload: unknown, req: Request, cacheCatalogue = fals
     return new Response(null, { status: 304, headers: { ETag: etag, ...vary, ...cacheHeaders } });
   }
 
-  return new NextResponse(encodeBody(body, encoding), {
+  return new NextResponse(body, {
     status: 200,
     headers: {
       "Content-Type": "application/json",
       ETag: etag,
-      ...(encoding ? { "Content-Encoding": encoding } : {}),
       ...vary,
       ...cacheHeaders,
     },

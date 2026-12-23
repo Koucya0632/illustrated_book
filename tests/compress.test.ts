@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { createServer, get, type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
+import { NodeNextRequest, NodeNextResponse } from "next/dist/server/base-http/node";
+import { sendResponse } from "next/dist/server/send-response";
 import { compressedJson, negotiateEncoding } from "../lib/http/compress";
 
 const queue = {
@@ -63,4 +67,27 @@ test("compressedJson leaves small bodies alone and keeps the status", async () =
   assert.equal(response.headers.get("content-encoding"), null);
   assert.equal(response.headers.get("vary"), null);
   assert.deepEqual(await response.json(), { error: "queue_failed" });
+});
+
+// Next 16.4.5+ deletes Content-Encoding from Route Handler responses, so a body
+// compressed here reaches the apps unlabelled and unreadable. package.json pins
+// next for that reason; upgrading means moving compression out of our handlers.
+test("Next sends our compressed body with its Content-Encoding", async () => {
+  const server = createServer((req, res) => {
+    const response = compressedJson(queue, request({ "accept-encoding": "br" }));
+    void sendResponse(new NodeNextRequest(req), new NodeNextResponse(res), response);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const res = await new Promise<IncomingMessage>((resolve, reject) => {
+      get({ host: "127.0.0.1", port, agent: false }, resolve).on("error", reject);
+    });
+    const chunks: Buffer[] = [];
+    for await (const chunk of res) chunks.push(chunk);
+    assert.equal(res.headers["content-encoding"], "br");
+    assert.deepEqual(JSON.parse(brotliDecompressSync(Buffer.concat(chunks)).toString("utf8")), queue);
+  } finally {
+    server.close();
+  }
 });

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { etagMatches, publicJson, readLearningDirection } from "../lib/cache-headers";
 
 const catalogue = {
@@ -11,50 +10,30 @@ function request(headers: Record<string, string> = {}) {
   return new Request("https://example.test/api/words?lang=zh-Hant&learning=zh-en", { headers });
 }
 
-async function bodyBytes(response: Response) {
-  return Buffer.from(await response.arrayBuffer());
-}
-
-test("catalogue is sent as brotli when the caller accepts it", async () => {
-  const response = publicJson(catalogue, request({ "accept-encoding": "gzip, deflate, br" }), true, true);
-
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("content-encoding"), "br");
-  assert.equal(response.headers.get("vary"), "Accept-Encoding");
-  assert.match(response.headers.get("etag") ?? "", /^W\/"/);
-  assert.equal(response.headers.get("cache-control"), "no-store");
-  const raw = await bodyBytes(response);
-  assert.ok(raw.length < JSON.stringify(catalogue).length / 3);
-  assert.deepEqual(JSON.parse(brotliDecompressSync(raw).toString("utf8")), catalogue);
+test("the body is left to Next to compress, and says it varies", async () => {
+  for (const encoding of ["gzip, deflate, br", "identity"]) {
+    const response = publicJson(catalogue, request({ "accept-encoding": encoding }), true, true);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "application/json");
+    assert.equal(response.headers.get("content-encoding"), null);
+    assert.equal(response.headers.get("vary"), "Accept-Encoding");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    // One tag names the gzipped and the plain body, so it can only be weak.
+    assert.match(response.headers.get("etag") ?? "", /^W\/"/);
+    assert.deepEqual(await response.json(), catalogue);
+  }
 });
 
-test("catalogue falls back to gzip, and to plain JSON without Accept-Encoding", async () => {
-  const gzipped = publicJson(catalogue, request({ "accept-encoding": "gzip" }), true);
-  assert.equal(gzipped.headers.get("content-encoding"), "gzip");
-  assert.deepEqual(JSON.parse(gunzipSync(await bodyBytes(gzipped)).toString("utf8")), catalogue);
+test("a client revalidating with a weak, strong or older tag gets 304", () => {
+  const weak = publicJson(catalogue, request(), true).headers.get("etag")!;
+  // Before 2026-12-23 uncompressed replies carried the same tag without W/.
+  const strong = weak.replace(/^W\//, "");
 
-  const plain = publicJson(catalogue, request(), true);
-  assert.equal(plain.headers.get("content-encoding"), null);
-  assert.equal(plain.headers.get("vary"), "Accept-Encoding");
-  assert.match(plain.headers.get("etag") ?? "", /^"/);
-  assert.deepEqual(JSON.parse((await bodyBytes(plain)).toString("utf8")), catalogue);
-});
-
-test("small bodies stay uncompressed", () => {
-  const response = publicJson({ destinations: [] }, request({ "accept-encoding": "br" }));
-  assert.equal(response.headers.get("content-encoding"), null);
-  assert.equal(response.headers.get("vary"), null);
-});
-
-test("revalidation through Cloudflare's weakened ETag returns 304", () => {
-  const first = publicJson(catalogue, request({ "accept-encoding": "br" }), true);
-  const strong = publicJson(catalogue, request(), true).headers.get("etag")!;
-  const weak = first.headers.get("etag")!;
-
-  for (const ifNoneMatch of [weak, strong, `W/${strong}`, `"other", ${weak}`]) {
-    const again = publicJson(catalogue, request({ "accept-encoding": "br", "if-none-match": ifNoneMatch }), true);
+  for (const ifNoneMatch of [weak, strong, `"other", ${weak}`]) {
+    const again = publicJson(catalogue, request({ "if-none-match": ifNoneMatch }), true);
     assert.equal(again.status, 304, ifNoneMatch);
     assert.equal(again.headers.get("etag"), weak);
+    assert.equal(again.headers.get("vary"), "Accept-Encoding");
     assert.equal(again.headers.get("cache-control"), "public, max-age=60");
   }
   const changed = publicJson(catalogue, request({ "if-none-match": '"stale"' }), true);

@@ -10,9 +10,12 @@ import { useRouter } from "next/navigation";
 export default function AtlasReviewActions({
   id,
   reviewStatus,
+  shown,
 }: {
   id: string;
   reviewStatus: string;
+  /** The card's words as this page shows them (`wordsShown`): what an approval is for. */
+  shown: string;
 }) {
   const router = useRouter();
   const [saving, setSaving] = useState<string | null>(null);
@@ -26,10 +29,12 @@ export default function AtlasReviewActions({
       const res = await fetch(`/api/admin/atlas/items/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(action === "approve" ? { action, shown } : { action }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "更新失敗");
+      // The author changed the card since: show it as it is now, next to the reason.
+      if (res.status === 409) router.refresh();
+      if (!res.ok) throw new Error(data.message || data.error || "更新失敗");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "更新失敗");

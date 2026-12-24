@@ -13,6 +13,7 @@ import {
   runAtlasTextModeration,
   scoreVisionModeration,
 } from "../lib/atlas/moderation";
+import { screenedText } from "../lib/atlas/lifecycle-rules";
 
 test("a clean image auto-publishes", () => {
   const hits = scoreVisionModeration({
@@ -89,4 +90,15 @@ test("a collection avatar is refused only for LIKELY nsfw or violence", () => {
 
   assert.equal(collectionAvatarRefused(scoreVisionModeration({ safeSearch: { racy: "LIKELY" } })), true);
   assert.equal(collectionAvatarRefused(scoreVisionModeration({ safeSearch: { violence: "VERY_LIKELY" } })), true);
+});
+
+test("a link or contact typed into any of a card's names goes to a human", () => {
+  const card = { lemma: "提灯", display_zh_hant: "燈籠", display_ja: "ちょうちん", display_en: "lantern", note_zh_hant: null };
+  const review = (item: typeof card) => decideAtlasModeration(runAtlasTextModeration(screenedText(item))).reviewStatus;
+  assert.equal(review(card), "approved");
+  for (const name of ["lemma", "display_zh_hant", "display_ja", "display_en"] as const) {
+    for (const typed of ["www.example.com", "someone@example.com"]) {
+      assert.equal(review({ ...card, [name]: typed }), "pending_review", `${name}: ${typed}`);
+    }
+  }
 });

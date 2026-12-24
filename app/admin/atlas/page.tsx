@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { listAtlasReviewItems } from "@/lib/atlas-db";
 import { createAtlasImageSignedUrls } from "@/lib/atlas/storage";
+import { wordsShown } from "@/lib/atlas/lifecycle-rules";
 import type { AtlasReviewStatus } from "@/lib/atlas/types";
 import AtlasReviewActions from "./AtlasReviewActions";
 
@@ -130,7 +131,11 @@ export default async function AdminAtlasPage(
                   {item.lemma}
                   <span className="ml-2 text-base font-medium text-muted">{item.display_zh_hant}</span>
                 </h2>
+                {/* Everything `wordsShown` covers is on this page: an approval is for what it shows. */}
                 <dl className="mt-4 grid gap-x-6 gap-y-2 rounded-lg bg-cream/60 p-4 text-sm sm:grid-cols-2">
+                  {item.display_ja && <Meta label="日文名稱" value={item.display_ja} />}
+                  {item.display_en && <Meta label="英文名稱" value={item.display_en} />}
+                  {item.note_zh_hant && <Meta label="備註" value={item.note_zh_hant} />}
                   <Meta label="主要類別" value={item.primary_label} />
                   <Meta label="細分類" value={item.fine_label ?? "—"} />
                   <Meta label="分類" value={item.category ?? "—"} />
@@ -147,7 +152,7 @@ export default async function AdminAtlasPage(
                     查看公開頁
                   </Link>
                 )}
-                <AtlasReviewActions id={item.id} reviewStatus={item.review_status} />
+                <AtlasReviewActions id={item.id} reviewStatus={item.review_status} shown={wordsShown(item)} />
               </div>
             </div>
           </article>

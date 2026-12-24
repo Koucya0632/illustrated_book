@@ -33,25 +33,43 @@ export function isFinal(status: Status): boolean {
   return status === "takedown";
 }
 
-/** The words the machine gate reads on an item: what its verdict is about, besides the photo. */
-export function screenedText(item: {
+/** The words on a card: every name its author can type (the capture confirm), and its note. */
+export interface CardWords {
   lemma: string;
   display_zh_hant: string | null;
+  display_ja: string | null;
+  display_en: string | null;
   note_zh_hant: string | null;
-}): (string | null)[] {
-  return [item.lemma, item.display_zh_hant, item.note_zh_hant];
+}
+
+/** What the machine gate reads on an item besides the photo. 物見 shows a ja/en reader the ja/en name. */
+export function screenedText(item: CardWords): (string | null)[] {
+  return [item.lemma, item.display_zh_hant, item.display_ja, item.display_en, item.note_zh_hant];
+}
+
+/** Those words as one value: what an admin's page showed, sent back with their approval. */
+export function wordsShown(item: CardWords): string {
+  return JSON.stringify(screenedText(item));
 }
 
 /**
  * The gate's verdict still speaks for the item: nobody has decided it since it
  * was handed over, and it says what the gate read.
+ *
+ * 補充 may fill a name nobody typed meanwhile — an empty one, or the lemma
+ * standing in for the Chinese name (`needsChineseName`). Under the same confirm
+ * that is all that can have written there; another confirm may have typed it.
  */
 export function verdictStands(
-  screened: Parameters<typeof screenedText>[0],
-  now: Parameters<typeof screenedText>[0] & { review_status: Status },
+  screened: CardWords & { selected_candidate_id: string | null },
+  now: CardWords & { selected_candidate_id: string | null; review_status: Status },
 ): boolean {
+  if (now.review_status !== "pending_auto" || now.lemma !== screened.lemma) return false;
+  const sameConfirm = now.selected_candidate_id === screened.selected_candidate_id;
   const read = screenedText(screened);
-  return now.review_status === "pending_auto" && screenedText(now).every((text, i) => text === read[i]);
+  return screenedText(now).every(
+    (text, i) => text === read[i] || (sameConfirm && (read[i] === null || read[i] === screened.lemma)),
+  );
 }
 
 /** The 景點 a public row shows its card at: only while shared and not taken off that spot. */

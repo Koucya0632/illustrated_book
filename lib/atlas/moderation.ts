@@ -155,6 +155,15 @@ export function collectionAvatarRefused(hits: AtlasModerationHit[]): boolean {
   );
 }
 
+/** The highest score per category, as the moderation events keep it. */
+export function moderationScores(hits: AtlasModerationHit[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const hit of hits) {
+    out[hit.category] = Math.max(out[hit.category] ?? 0, hit.score);
+  }
+  return out;
+}
+
 /** Applies thresholds to hits. Pure — unit tested. */
 export function decideAtlasModeration(
   hits: AtlasModerationHit[],

@@ -21,6 +21,8 @@
 //     human has decided meanwhile keeps that decision.
 //   - A human's approval is for the words their page showed (`wordsShown`). A
 //     card in review can still be renamed, so it is refused when they differ.
+//   - A 合集's `content_review_approved_at` says its title and 簡介, as they are,
+//     were cleared by the gate or a human. An edit the gate stops clears it.
 //   - Reports count toward a takedown only while open; a human's decision
 //     closes them, so a re-approved item starts from zero.
 //   - A card's 景點 reaches the public row only while its owner shares it there
@@ -30,7 +32,17 @@
 // database comes in through `PublicationPorts`.
 
 import type postgres from "postgres";
-import { canSubmit, canWithdraw, sharedSpotOf, verdictStands, wordsShown } from "./lifecycle-rules";
+import {
+  canSubmit,
+  canWithdraw,
+  collectionText,
+  collectionWordsShown,
+  sharedSpotOf,
+  verdictStands,
+  wordsShown,
+  type CollectionWords,
+} from "./lifecycle-rules";
+import { decideAtlasModeration, moderationScores, runAtlasTextModeration } from "./moderation";
 import { reportReason, TAKEDOWN_REASON_VALUES, type ReportTarget } from "./report-reasons";
 import { canShareToSpot, spotForCard, spotShareBlocked } from "../travel/spot-tagging";
 import type { AtlasCollectionRow, AtlasItemRow, AtlasModerationVerdict, AtlasPublicItemRow } from "./types";
@@ -75,6 +87,30 @@ const refuse = (reason: Refusal): { ok: false; reason: Refusal } => ({ ok: false
 export interface SubmitResult {
   item: AtlasItemRow;
   reviewStatus: "approved" | "pending_review" | "rejected";
+  published: boolean;
+  categories: string[];
+}
+
+interface CollectionVerdict {
+  clean: boolean;
+  verdict: AtlasModerationVerdict;
+  categories: string[];
+  scores: Record<string, number>;
+}
+
+/** The text gate on a 合集's own words. No I/O, so it runs under the row's lock. */
+function screenCollection(words: CollectionWords): CollectionVerdict {
+  const decision = decideAtlasModeration(runAtlasTextModeration(collectionText(words)));
+  return {
+    clean: decision.reviewStatus === "approved",
+    verdict: decision.verdict,
+    categories: [...new Set(decision.hits.map((h) => h.category))],
+    scores: moderationScores(decision.hits),
+  };
+}
+
+export interface CollectionSubmitResult {
+  reviewStatus: "approved" | "pending_review";
   published: boolean;
   categories: string[];
 }
@@ -417,6 +453,18 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       RETURNING *
     `;
     return rows[0] ?? null;
+  }
+
+  async function recordCollectionVerdict(id: string, verdict: CollectionVerdict): Promise<void> {
+    try {
+      await sql`
+        INSERT INTO atlas_collection_moderation_events (collection_id, phase, verdict, categories, scores, actor)
+        VALUES (${id}::uuid, 'auto', ${verdict.verdict}, ${JSON.stringify(verdict.categories)}::jsonb,
+                ${JSON.stringify(verdict.scores)}::jsonb, 'auto')
+      `;
+    } catch {
+      // The audit trail must never break a transition.
+    }
   }
 
   return {
@@ -794,10 +842,15 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       return { ok: true };
     },
 
-    /** A human's decision on a 合集 (approve publishes it if every member is ready). */
+    /**
+     * A human's decision on a 合集 (approve publishes it if every member is
+     * ready). As with an item, an approval carries what their page showed of it
+     * (`collectionWordsShown`).
+     */
     async moderateCollection(
       id: string,
       action: "approve" | "reject" | "takedown",
+      shown?: string,
     ): Promise<Outcome<{ collection: AtlasCollectionRow | null; pendingMembers?: boolean }>> {
       if (action !== "approve") {
         const collection = await setCollectionStatus(id, action === "reject" ? "rejected" : "takedown");
@@ -808,13 +861,20 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         `;
         return { ok: true, collection };
       }
-      const [marked] = await sql<{ id: string }[]>`
-        UPDATE atlas_collections
-        SET content_review_approved_at = now(), review_status = 'pending_review', updated_at = now()
-        WHERE id = ${id}::uuid AND review_status <> 'takedown'
-        RETURNING id
-      `;
-      if (!marked) return refuse("not_found");
+      const refused = await sql.begin(async (tx) => {
+        const [now] = await tx<AtlasCollectionRow[]>`
+          SELECT * FROM atlas_collections WHERE id = ${id}::uuid AND review_status <> 'takedown' FOR UPDATE
+        `;
+        if (!now) return refuse("not_found");
+        if (collectionWordsShown(now) !== shown) return refuse("changed");
+        await tx`
+          UPDATE atlas_collections
+          SET content_review_approved_at = now(), review_status = 'pending_review', updated_at = now()
+          WHERE id = ${id}::uuid
+        `;
+        return null;
+      });
+      if (refused) return refused;
       const collection = await publishCollection(id);
       if (!collection) return { ok: true, collection: null, pendingMembers: true };
       await sql`
@@ -822,6 +882,78 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         WHERE target_type = 'collection' AND target_id = ${id}::uuid AND status = 'open'
       `;
       return { ok: true, collection };
+    },
+
+    /**
+     * The author's 合集 through the text gate: public at once, or waiting for a
+     * human. Its cards crossed the item gate first, which takes a while, so the
+     * words and the status are read here, under the lock that acts on them.
+     */
+    async submitCollection(id: string): Promise<Outcome<CollectionSubmitResult>> {
+      const screened = await sql.begin(async (tx) => {
+        const [collection] = await tx<AtlasCollectionRow[]>`
+          SELECT * FROM atlas_collections WHERE id = ${id}::uuid FOR UPDATE
+        `;
+        if (!collection) return refuse("not_found");
+        if (!canSubmit(collection.review_status)) return refuse("not_allowed");
+        const verdict = screenCollection(collection);
+        await tx`
+          UPDATE atlas_collections
+          SET review_status = 'pending_review',
+              content_review_approved_at = CASE WHEN ${verdict.clean} THEN now() END,
+              updated_at = now()
+          WHERE id = ${id}::uuid
+        `;
+        return { ok: true as const, ...verdict };
+      });
+      if (!screened.ok) return screened;
+      await recordCollectionVerdict(id, screened);
+      // Not published, for whatever reason: it stays in the human queue.
+      const live = screened.clean ? await publishCollection(id).catch(() => null) : null;
+      return {
+        ok: true,
+        reviewStatus: live ? "approved" : "pending_review",
+        published: Boolean(live),
+        categories: screened.categories,
+      };
+    },
+
+    /**
+     * The author editing their 合集, whatever its status. New words the gate
+     * stops lose any approval the old ones had, and take a live 合集 off 物見
+     * until a human has read them. Words saved again unchanged keep it.
+     */
+    async editCollection(
+      id: string,
+      ownerUserId: string,
+      edit: CollectionWords & { coverPublicItemId: string | null },
+    ): Promise<Outcome<{ collection: AtlasCollectionRow }>> {
+      const verdict = screenCollection(edit);
+      const edited = await sql.begin(async (tx) => {
+        const [before] = await tx<AtlasCollectionRow[]>`
+          SELECT * FROM atlas_collections
+          WHERE id = ${id}::uuid AND owner_user_id = ${ownerUserId}::uuid
+          FOR UPDATE
+        `;
+        if (!before) return refuse("not_found");
+        const held = !verdict.clean && collectionWordsShown(edit) !== collectionWordsShown(before);
+        const [collection] = await tx<AtlasCollectionRow[]>`
+          UPDATE atlas_collections
+          SET title = ${edit.title},
+              description = ${edit.description},
+              cover_public_item_id = ${edit.coverPublicItemId}::uuid,
+              review_status = ${held && before.review_status === "approved" ? "pending_review" : before.review_status},
+              content_review_approved_at = CASE WHEN ${held} THEN NULL ELSE content_review_approved_at END,
+              updated_at = now()
+          WHERE id = ${id}::uuid
+          RETURNING *
+        `;
+        return { ok: true as const, collection, held };
+      });
+      if (!edited.ok) return edited;
+      // One still to be submitted has its verdict recorded then.
+      if (edited.held && !canSubmit(edited.collection.review_status)) await recordCollectionVerdict(id, verdict);
+      return { ok: true, collection: edited.collection };
     },
 
     /** The author unpublishing their own live 合集; members stay public in their own right. */

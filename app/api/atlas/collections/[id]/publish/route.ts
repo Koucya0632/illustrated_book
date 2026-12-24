@@ -88,7 +88,8 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
         uploaded.push({ itemId: member.id, path: image.path });
       }
       for (const image of uploaded) {
-        await publication.prepareForCollection(image.itemId, image.path);
+        const prepared = await publication.prepareForCollection(image.itemId, image.path);
+        if (!prepared) problemItemIds.push(image.itemId);
       }
     } catch {
       if (uploadingItemId) problemItemIds.push(uploadingItemId);

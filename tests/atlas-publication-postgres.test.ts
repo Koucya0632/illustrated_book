@@ -10,6 +10,9 @@
 //   - Withdrawing and a takedown end sharing to a 景點; a takedown is final.
 //   - A re-confirm takes a live card off 物見 until its author submits it
 //     again; it never moves a card out of review or out of a takedown.
+//   - The gate's verdict is about the words it read: a card renamed before that
+//     verdict publishes it waits for a human, on its own or in a 合集, and a
+//     human's decision made meanwhile stands.
 //   - The public row follows the owner's 景點 choice, including through a
 //     re-confirm and a 合集's publication.
 
@@ -69,12 +72,18 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
     }
 
     let screen: ScreenDecision = approved("thumbs/x.webp");
+    /** What happens to the card while the gate reads it, or while its public image is copied. */
+    let meanwhile: { screening?: () => Promise<unknown>; copying?: () => Promise<unknown> } = {};
     const published: string[] = [];
     const removed: string[] = [];
     const ports: PublicationPorts = {
-      screen: async () => screen,
+      screen: async () => {
+        await meanwhile.screening?.();
+        return screen;
+      },
       publishShareImage: async ({ publicItemId }) => {
         published.push(publicItemId);
+        await meanwhile.copying?.();
         return { path: `${publicItemId}/thumb.webp` };
       },
       removePublicObjects: async (paths) => {
@@ -239,21 +248,30 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
     });
 
     /** Recognise the card's photo again and confirm it under `lemma` (the capture confirm's write). */
-    async function reconfirm(owner: string, id: string, input: { lemma?: string; spotId?: string | null } = {}) {
+    async function reconfirm(
+      owner: string,
+      id: string,
+      input: { lemma?: string; displayZhHant?: string; spotId?: string | null; beforeCommit?: () => Promise<void> } = {},
+    ) {
       const before = await item(id);
       const jobId = randomUUID(), candidateId = randomUUID();
       await sql`INSERT INTO user_atlas_recognition_jobs (id, user_id, image_id) VALUES (${jobId}, ${owner}, ${before.image_id})`;
       await sql`INSERT INTO user_atlas_candidates (id, user_id, job_id, image_id, level, label, normalized_label, confidence, rank, source)
         VALUES (${candidateId}, ${owner}, ${jobId}, ${before.image_id}, 'primary', 'lantern', 'lantern', 0.9, 0, 'test')`;
       const lemma = input.lemma ?? before.lemma;
-      return sql.begin((tx) =>
-        saveConfirmedItem(tx, {
+      return sql.begin(async (tx) => {
+        const saved = await saveConfirmedItem(tx, {
           itemId: id, exists: true, userId: owner, imageId: before.image_id, candidateId,
           targetLanguage: "ja", primaryLabel: "lantern",
-          names: { lemma, displayZhHant: "燈籠", displayJa: null, displayEn: null, source: lemma === before.lemma ? "candidate" : "manual" },
+          names: {
+            lemma, displayZhHant: input.displayZhHant ?? "燈籠", displayJa: null, displayEn: null,
+            source: lemma === before.lemma ? "candidate" : "manual",
+          },
           spotId: input.spotId ?? null, now: new Date(),
-        }),
-      );
+        });
+        await input.beforeCommit?.();
+        return saved;
+      });
     }
 
     await t.test("a re-confirm that moves the spot leaves no public row on the old spot", async () => {
@@ -308,6 +326,103 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       await reconfirm(owner, takenDown, { lemma: "改名" });
       assert.equal((await item(takenDown)).review_status, "takedown");
       assert.deepEqual(await pub.submit(owner, takenDown), { ok: false, reason: "not_allowed" });
+    });
+
+    await t.test("a card renamed while the gate reads it is not published on that verdict", async () => {
+      const owner = await user();
+      for (const [when, change] of [
+        ["screening", { lemma: "改名" }],
+        ["screening", { displayZhHant: "改名" }],
+        ["copying", { lemma: "改名" }],
+      ] as const) {
+        const id = await card(owner);
+        meanwhile = { [when]: () => reconfirm(owner, id, change) };
+        const out = await pub.submit(owner, id);
+        meanwhile = {};
+        const label = `${when} ${JSON.stringify(change)}`;
+        assert.ok(out.ok && !out.published && out.reviewStatus === "pending_review", label);
+        assert.equal((await item(id)).review_status, "pending_review", label);
+        assert.equal(await publicRow(id), undefined, label);
+      }
+    });
+
+    await t.test("a card confirmed again under the same names while the gate reads it still goes live", async () => {
+      const owner = await user();
+      const id = await card(owner);
+      meanwhile = { screening: () => reconfirm(owner, id) };
+      const out = await pub.submit(owner, id);
+      meanwhile = {};
+      assert.ok(out.ok && out.published);
+      assert.equal((await publicRow(id)).review_status, "approved");
+    });
+
+    await t.test("a human's decision made while the gate reads a card stands", async () => {
+      const owner = await user();
+      for (const action of ["reject", "takedown"] as const) {
+        const id = await card(owner);
+        meanwhile = { screening: () => pub.moderate(id, action) };
+        const out = await pub.submit(owner, id);
+        meanwhile = {};
+        assert.ok(out.ok && !out.published, action);
+        assert.equal((await item(id)).review_status, action === "reject" ? "rejected" : "takedown");
+        assert.equal(await publicRow(id), undefined, action);
+      }
+    });
+
+    await t.test("a 合集 member renamed or rejected on its way in is not approved for it", async () => {
+      const owner = await user();
+      // While the gate reads it.
+      const early = await card(owner);
+      meanwhile = { screening: () => reconfirm(owner, early, { lemma: "改名" }) };
+      const out = await pub.submit(owner, early, { deferPublication: true });
+      meanwhile = {};
+      assert.ok(out.ok && out.reviewStatus === "pending_review");
+      assert.equal((await item(early)).review_status, "pending_review");
+
+      // After the gate cleared it, while the 合集's images are copied.
+      const renamed = await card(owner), rejected = await card(owner);
+      for (const id of [renamed, rejected]) {
+        const cleared = await pub.submit(owner, id, { deferPublication: true });
+        assert.ok(cleared.ok && cleared.reviewStatus === "approved");
+      }
+      await reconfirm(owner, renamed, { lemma: "改名" });
+      assert.ok((await pub.moderate(rejected, "reject")).ok);
+      assert.equal(await pub.prepareForCollection(renamed, `${renamed}/thumb.webp`), false);
+      assert.equal(await pub.prepareForCollection(rejected, `${rejected}/thumb.webp`), false);
+      assert.equal((await item(renamed)).review_status, "withdrawn");
+      assert.equal((await item(rejected)).review_status, "rejected");
+    });
+
+    await t.test("a 合集 going live waits for a rename in progress, and is held back by it", async () => {
+      const owner = await user();
+      const id = await card(owner);
+      assert.ok((await pub.submit(owner, id, { deferPublication: true })).ok);
+      assert.equal(await pub.prepareForCollection(id, `${id}/thumb.webp`), true);
+      const collectionId = randomUUID();
+      await sql`INSERT INTO atlas_collections (id, owner_user_id, slug, title, target_language, review_status, content_review_approved_at)
+        VALUES (${collectionId}, ${owner}, ${"c-" + collectionId.slice(0, 8)}, '上野', 'ja', 'pending_review', now())`;
+      await sql`INSERT INTO atlas_collection_items (collection_id, source_item_id, position) VALUES (${collectionId}, ${id}, 0)`;
+
+      let publishing: ReturnType<typeof pub.publishCollection> | undefined;
+      await reconfirm(owner, id, {
+        lemma: "改名",
+        beforeCommit: async () => {
+          publishing = pub.publishCollection(collectionId);
+          // Commit only once the publication is waiting for this card's row.
+          for (let waited = 0; ; waited += 20) {
+            const [{ n }] = await sql<{ n: number }[]>`
+              SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%atlas_collection_items%'
+            `;
+            if (n > 0) return;
+            assert.ok(waited < 5000, "the publication never waited for the card");
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+        },
+      });
+      assert.equal(await publishing, null);
+      assert.equal(await publicRow(id), undefined);
+      assert.equal((await item(id)).review_status, "withdrawn");
     });
 
     await t.test("a 合集's publication writes each member's public row, spot included", async () => {

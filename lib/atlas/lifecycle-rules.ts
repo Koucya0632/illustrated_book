@@ -33,6 +33,27 @@ export function isFinal(status: Status): boolean {
   return status === "takedown";
 }
 
+/** The words the machine gate reads on an item: what its verdict is about, besides the photo. */
+export function screenedText(item: {
+  lemma: string;
+  display_zh_hant: string | null;
+  note_zh_hant: string | null;
+}): (string | null)[] {
+  return [item.lemma, item.display_zh_hant, item.note_zh_hant];
+}
+
+/**
+ * The gate's verdict still speaks for the item: nobody has decided it since it
+ * was handed over, and it says what the gate read.
+ */
+export function verdictStands(
+  screened: Parameters<typeof screenedText>[0],
+  now: Parameters<typeof screenedText>[0] & { review_status: Status },
+): boolean {
+  const read = screenedText(screened);
+  return now.review_status === "pending_auto" && screenedText(now).every((text, i) => text === read[i]);
+}
+
 /** The 景點 a public row shows its card at: only while shared and not taken off that spot. */
 export function sharedSpotOf(item: {
   spot_id?: string | null;

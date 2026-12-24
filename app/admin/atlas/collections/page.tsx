@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { listAtlasCollectionReviewItems } from "@/lib/atlas-db";
+import { collectionWordsShown } from "@/lib/atlas/lifecycle-rules";
 import { atlasPublicImageUrl } from "@/lib/atlas/storage";
 import type { AtlasCollectionReviewStatus } from "@/lib/atlas/types";
 import AtlasCollectionReviewActions from "./AtlasCollectionReviewActions";
@@ -112,7 +113,7 @@ export default async function AdminAtlasCollectionsPage(
                       查看公開頁
                     </Link>
                   )}
-                  <AtlasCollectionReviewActions id={c.id} reviewStatus={c.review_status} />
+                  <AtlasCollectionReviewActions id={c.id} reviewStatus={c.review_status} shown={collectionWordsShown(c)} />
                 </div>
               </div>
             </article>

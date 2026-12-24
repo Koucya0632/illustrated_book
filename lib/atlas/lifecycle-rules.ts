@@ -52,6 +52,22 @@ export function wordsShown(item: CardWords): string {
   return JSON.stringify(screenedText(item));
 }
 
+/** The words on a 合集 itself; its cards are screened on their own. */
+export interface CollectionWords {
+  title: string;
+  description: string | null;
+}
+
+/** What the text gate reads of a 合集. */
+export function collectionText(collection: CollectionWords): (string | null)[] {
+  return [collection.title, collection.description];
+}
+
+/** `wordsShown` for a 合集. */
+export function collectionWordsShown(collection: CollectionWords): string {
+  return JSON.stringify(collectionText(collection));
+}
+
 /**
  * The gate's verdict still speaks for the item: nobody has decided it since it
  * was handed over, and it says what the gate read.

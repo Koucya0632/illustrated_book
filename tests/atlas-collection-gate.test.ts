@@ -1,4 +1,4 @@
-// Pins the collection submit gate (lib/atlas/collection-submit-pipeline.ts).
+// Pins the collection text gate (lib/atlas/publication.ts, on submission and on every edit).
 //
 // Member images cross the item gate separately. This test pins the collection's
 // own title/description gate: a clean value clears, while spam or PII waits for
@@ -6,10 +6,11 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { collectionText } from "../lib/atlas/lifecycle-rules";
 import { decideAtlasModeration, runAtlasTextModeration } from "../lib/atlas/moderation";
 
 function gate(title: string, description: string | null) {
-  return decideAtlasModeration(runAtlasTextModeration([title, description]));
+  return decideAtlasModeration(runAtlasTextModeration(collectionText({ title, description })));
 }
 
 test("a clean title + description auto-publishes", () => {

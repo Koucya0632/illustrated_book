@@ -15,8 +15,6 @@ import type {
   AtlasImageRow,
   AtlasItemRow,
   AtlasMasteryRow,
-  AtlasModerationPhase,
-  AtlasModerationVerdict,
   AtlasPublicItemRow,
   AtlasPublicItemWithAuthorRow,
   AtlasRecognitionJobRow,
@@ -1967,7 +1965,7 @@ export async function getAtlasFunnel(days: number): Promise<AtlasFunnelReport> {
 // Community collections (合集) — a user-authored, named grouping over the
 // author's OWN approved public items (scripts/migrate.ts atlas_collections).
 // Cover = a chosen member item's already-public image, so publishing only needs
-// a text gate on title/description (lib/atlas/collection-submit-pipeline.ts).
+// a text gate on title/description (lib/atlas/publication.ts).
 // =====================================================================
 
 /** Browse-card projection. Counts are ::int so Postgres NUMERIC never serialises
@@ -2052,29 +2050,6 @@ export async function createAtlasCollection(input: {
     RETURNING *
   `;
   return rows[0];
-}
-
-/** Owner-gated edit. target_language is fixed at creation to preserve the
- *  member-language invariant, so it is intentionally not updatable here. */
-export async function updateAtlasCollection(input: {
-  id: string;
-  ownerUserId: string;
-  title: string;
-  description: string | null;
-  coverPublicItemId: string | null;
-}): Promise<AtlasCollectionRow | null> {
-  const sql = requireSql();
-  const rows = await sql<AtlasCollectionRow[]>`
-    UPDATE atlas_collections
-    SET title = ${input.title},
-        description = ${input.description},
-        cover_public_item_id = ${input.coverPublicItemId}::uuid,
-        updated_at = now()
-    WHERE id = ${input.id}::uuid
-      AND owner_user_id = ${input.ownerUserId}::uuid
-    RETURNING *
-  `;
-  return rows[0] ?? null;
 }
 
 export async function updateAtlasCollectionAvatar(input: {
@@ -2787,70 +2762,6 @@ export async function listAtlasCollectionReviewItems(
     ORDER BY CASE c.review_status WHEN 'pending_review' THEN 0 ELSE 1 END, c.updated_at DESC
     LIMIT ${Math.min(200, Math.max(1, Math.floor(limit)))}
   `;
-}
-
-export async function setAtlasCollectionReviewStatus(
-  id: string,
-  status: AtlasCollectionReviewStatus,
-): Promise<AtlasCollectionRow | null> {
-  const sql = requireSql();
-  const rows = await sql<AtlasCollectionRow[]>`
-    UPDATE atlas_collections
-    SET review_status = ${status},
-        content_review_approved_at = CASE
-          WHEN ${status} IN ('draft', 'rejected', 'takedown', 'withdrawn') THEN NULL
-          ELSE content_review_approved_at
-        END,
-        updated_at = now()
-    WHERE id = ${id}::uuid
-    RETURNING *
-  `;
-  return rows[0] ?? null;
-}
-
-export async function markAtlasCollectionContentApproved(
-  id: string,
-): Promise<AtlasCollectionRow | null> {
-  const sql = requireSql();
-  const rows = await sql<AtlasCollectionRow[]>`
-    UPDATE atlas_collections
-    SET content_review_approved_at = now(),
-        review_status = 'pending_review',
-        updated_at = now()
-    WHERE id = ${id}::uuid
-      AND review_status <> 'takedown'
-    RETURNING *
-  `;
-  return rows[0] ?? null;
-}
-
-/** Audit trail for collection moderation (categories/scores only — no free text). */
-export async function recordAtlasCollectionModerationEvent(input: {
-  collectionId: string;
-  phase: AtlasModerationPhase;
-  verdict: AtlasModerationVerdict;
-  categories: string[];
-  scores: Record<string, number>;
-  actor?: string | null;
-}): Promise<void> {
-  const sql = getSql();
-  if (!sql) return;
-  try {
-    await sql`
-      INSERT INTO atlas_collection_moderation_events
-        (collection_id, phase, verdict, categories, scores, actor)
-      VALUES (
-        ${input.collectionId}::uuid,
-        ${input.phase},
-        ${input.verdict},
-        ${JSON.stringify(input.categories)}::jsonb,
-        ${JSON.stringify(input.scores)}::jsonb,
-        ${input.actor ?? null}
-      )
-    `;
-  } catch {
-    // Audit logging must never break the submission path.
-  }
 }
 
 /** Number of distinct saved community words currently due for review.

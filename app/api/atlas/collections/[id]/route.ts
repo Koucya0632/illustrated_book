@@ -5,12 +5,12 @@
 import { NextResponse } from "next/server";
 import { communityWriteRefusal } from "@/lib/atlas/community-gate";
 import { collectionDescriptionFrom } from "@/lib/atlas/collection-description";
+import { atlasPublication } from "@/lib/atlas/publication-live";
 import { getCurrentUserId } from "@/lib/current-user";
 import { getSql } from "@/lib/db";
 import {
   deleteAtlasCollection,
   getOwnedAtlasCollection,
-  updateAtlasCollection,
 } from "@/lib/atlas-db";
 import {
   atlasPublicImageUrl,
@@ -125,14 +125,10 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
     }
   }
 
-  const row = await updateAtlasCollection({
-    id: params.id,
-    ownerUserId: userId,
-    title,
-    description,
-    coverPublicItemId,
-  });
-  if (!row) return NextResponse.json({ error: "not found" }, { status: 404 });
+  // New words cross the text gate too: a live 合集 they hold back leaves 物見
+  // until a human has read them (`editCollection`).
+  const edited = await atlasPublication().editCollection(params.id, userId, { title, description, coverPublicItemId });
+  if (!edited.ok) return NextResponse.json({ error: "not found" }, { status: 404 });
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

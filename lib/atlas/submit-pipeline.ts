@@ -15,19 +15,12 @@ import {
   runAtlasImageModeration,
   runAtlasTextModeration,
   decideAtlasModeration,
+  moderationScores,
   type AtlasModerationHit,
 } from "./moderation";
 import { screenedText } from "./lifecycle-rules";
 import type { ScreenDecision } from "./publication";
 import type { AtlasItemRow } from "./types";
-
-function toScores(hits: AtlasModerationHit[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const hit of hits) {
-    out[hit.category] = Math.max(out[hit.category] ?? 0, hit.score);
-  }
-  return out;
-}
 
 export async function screenAtlasItem(item: AtlasItemRow): Promise<ScreenDecision> {
   let hits: AtlasModerationHit[] = [];
@@ -59,7 +52,7 @@ export async function screenAtlasItem(item: AtlasItemRow): Promise<ScreenDecisio
     reviewStatus: decision.reviewStatus,
     verdict: decision.verdict,
     categories: [...new Set(decision.hits.map((h) => h.category))],
-    scores: toScores(decision.hits),
+    scores: moderationScores(decision.hits),
     degraded,
     thumbPath,
   };

@@ -15,6 +15,8 @@
 //     human's decision made meanwhile stands. A name 補充 fills in meanwhile
 //     is not a rename.
 //   - A human approves the words their page showed; anything else is refused.
+//   - A 合集's title and 簡介 are public only once the gate or a human has read
+//     them as they are: on the way in, and again whenever its author edits them.
 //   - The public row follows the owner's 景點 choice, including through a
 //     re-confirm and a 合集's publication.
 
@@ -26,15 +28,16 @@ import postgres from "postgres";
 import { ATLAS_SPOT_DDL } from "../lib/atlas/spot-schema";
 import { createAtlasPublication, type PublicationPorts, type ScreenDecision } from "../lib/atlas/publication";
 import { saveConfirmedItem, writeEnrichment } from "../lib/atlas/item-writes";
-import { wordsShown } from "../lib/atlas/lifecycle-rules";
+import { collectionWordsShown, wordsShown } from "../lib/atlas/lifecycle-rules";
 import { collectionCoverPath } from "../lib/atlas/collection-cover";
+import type { AtlasCollectionRow } from "../lib/atlas/types";
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
 const TABLES = [
   "profiles", "user_atlas_images", "user_atlas_recognition_jobs", "user_atlas_candidates", "user_atlas_items",
   "atlas_moderation_events", "user_moderation_state", "atlas_public_items", "atlas_saved_cards", "atlas_reports",
-  "atlas_collections", "atlas_collection_items",
+  "atlas_collections", "atlas_collection_items", "atlas_collection_moderation_events",
 ];
 
 /** The real additive DDL from scripts/migrate.ts for the tables above, in order. */
@@ -451,6 +454,143 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
 
       assert.deepEqual(await pub.moderate(id, "approve", await shown(id)), { ok: true, deferredToCollections: [collectionId] });
       assert.equal((await publicRow(id)).lemma, "改名");
+    });
+
+    const collection = async (id: string) =>
+      (await sql<AtlasCollectionRow[]>`SELECT * FROM atlas_collections WHERE id = ${id}`)[0];
+    const collectionShown = async (id: string) => collectionWordsShown(await collection(id));
+    /** A 合集 of one card its author has not submitted yet; `member` is what the gate says of the card. */
+    async function draftCollection(owner: string, member: "approved" | "pending_review" = "approved") {
+      const cardId = await card(owner), id = randomUUID();
+      await sql`INSERT INTO atlas_collections (id, owner_user_id, slug, title, description, target_language, review_status)
+        VALUES (${id}, ${owner}, ${"c-" + id.slice(0, 8)}, '上野', '散步看到的', 'ja', 'draft')`;
+      await sql`INSERT INTO atlas_collection_items (collection_id, source_item_id, position) VALUES (${id}, ${cardId}, 0)`;
+      if (member === "pending_review") screen = { ...approved("thumbs/x.webp"), reviewStatus: "pending_review", verdict: "flagged" };
+      assert.ok((await pub.submit(owner, cardId, { deferPublication: true })).ok);
+      screen = approved("thumbs/x.webp");
+      if (member === "approved") assert.ok(await pub.prepareForCollection(cardId, `${cardId}/thumb.webp`));
+      return { id, cardId };
+    }
+    async function liveCollection(owner: string) {
+      const made = await draftCollection(owner);
+      const out = await pub.submitCollection(made.id);
+      assert.ok(out.ok && out.published);
+      return made;
+    }
+    const edit = (owner: string, id: string, words: { title?: string; description?: string | null }) =>
+      pub.editCollection(id, owner, { title: "上野", description: "散步看到的", coverPublicItemId: null, ...words });
+    /** Words the gate hands to a human. */
+    const RISKY = [{ title: "看 www.example.com" }, { description: "聯絡 someone@example.com" }];
+
+    await t.test("a live 合集 edited into words the gate stops leaves 物見 until a human approves them", async () => {
+      const owner = await user();
+      for (const words of RISKY) {
+        const label = JSON.stringify(words);
+        const { id, cardId } = await liveCollection(owner);
+        assert.ok((await edit(owner, id, { title: "上野公園" })).ok);
+        assert.deepEqual([(await collection(id)).review_status, (await collection(id)).title], ["approved", "上野公園"], "a clean edit stays live");
+
+        const held = await edit(owner, id, words);
+        assert.ok(held.ok && held.collection.review_status === "pending_review", label);
+        const row = await collection(id);
+        assert.deepEqual([row.title, row.description], [words.title ?? "上野", words.description ?? "散步看到的"], "the edit itself is kept");
+        assert.equal((await publicRow(cardId)).review_status, "approved", "its cards stay public in their own right");
+        const events = await sql`SELECT phase, verdict FROM atlas_collection_moderation_events WHERE collection_id = ${id} AND verdict = 'flagged'`;
+        assert.deepEqual([...events], [{ phase: "auto", verdict: "flagged" }]);
+        // Its author cannot put it back, by submitting or by an innocent edit.
+        assert.deepEqual(await pub.submitCollection(id), { ok: false, reason: "not_allowed" }, label);
+        assert.ok((await edit(owner, id, { title: "谷中" })).ok);
+        assert.equal(await pub.publishCollection(id), null, label);
+        assert.equal((await collection(id)).review_status, "pending_review", label);
+
+        // Once a human has approved the words, saving them again changes nothing.
+        assert.ok((await edit(owner, id, words)).ok);
+        assert.ok((await pub.moderateCollection(id, "approve", await collectionShown(id))).ok);
+        assert.ok((await edit(owner, id, words)).ok);
+        assert.equal((await collection(id)).review_status, "approved", label);
+      }
+      const { id } = await liveCollection(owner);
+      assert.deepEqual(await edit(await user(), id, { title: "別人的" }), { ok: false, reason: "not_found" });
+    });
+
+    await t.test("a 合集 waiting for its cards does not go live with words changed meanwhile", async () => {
+      const owner = await user();
+      for (const words of [...RISKY, { title: "上野公園" }]) {
+        const label = JSON.stringify(words);
+        const { id, cardId } = await draftCollection(owner, "pending_review");
+        const out = await pub.submitCollection(id);
+        assert.ok(out.ok && out.reviewStatus === "pending_review" && !out.published);
+        assert.ok((await edit(owner, id, words)).ok);
+        // The card's approval is what puts a cleared 合集 up.
+        const clean = words.title === "上野公園";
+        assert.deepEqual(
+          await pub.moderate(cardId, "approve", await shown(cardId)),
+          { ok: true, deferredToCollections: clean ? [id] : [] }, label);
+        assert.equal((await collection(id)).review_status, clean ? "approved" : "pending_review", label);
+      }
+    });
+
+    await t.test("a withdrawn 合集's earlier approval does not cover its new words", async () => {
+      const owner = await user();
+      for (const words of RISKY) {
+        const label = JSON.stringify(words);
+        const { id } = await liveCollection(owner);
+        assert.ok((await pub.withdrawCollection(id, owner)).ok);
+        assert.ok((await edit(owner, id, words)).ok);
+        assert.equal((await collection(id)).review_status, "withdrawn", "editing never submits");
+        const out = await pub.submitCollection(id);
+        assert.ok(out.ok && out.reviewStatus === "pending_review" && !out.published, label);
+        assert.equal(await pub.publishCollection(id), null, label);
+        assert.equal((await collection(id)).review_status, "pending_review", label);
+      }
+    });
+
+    await t.test("the gate clears a 合集's words as they are then, and only one still to be submitted", async () => {
+      const owner = await user();
+      const { id } = await draftCollection(owner);
+      let submitting: ReturnType<typeof pub.submitCollection> | undefined;
+      await sql.begin(async (tx) => {
+        await tx`UPDATE atlas_collections SET title = '看 www.example.com' WHERE id = ${id}`;
+        submitting = pub.submitCollection(id);
+        for (let waited = 0; ; waited += 20) {
+          const [{ n }] = await sql<{ n: number }[]>`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%atlas_collections%'
+          `;
+          if (n > 0) return;
+          assert.ok(waited < 5000, "the submission never waited for the edit");
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      });
+      const out = await submitting!;
+      assert.ok(out.ok && out.reviewStatus === "pending_review" && !out.published);
+      assert.equal((await collection(id)).review_status, "pending_review");
+
+      // Taken down while its cards were being screened: final.
+      const gone = await draftCollection(owner);
+      assert.ok((await pub.moderateCollection(gone.id, "takedown")).ok);
+      assert.deepEqual(await pub.submitCollection(gone.id), { ok: false, reason: "not_allowed" });
+      assert.equal((await collection(gone.id)).review_status, "takedown");
+      assert.deepEqual(await pub.submitCollection(randomUUID()), { ok: false, reason: "not_found" });
+    });
+
+    await t.test("an admin's approval of a 合集 is for the title and 簡介 their page showed", async () => {
+      const owner = await user();
+      const changed = { ok: false, reason: "changed" };
+      for (const words of [{ title: "看 www.example.org" }, { description: "看 www.example.org" }, { title: "上野公園" }]) {
+        const label = JSON.stringify(words);
+        const { id } = await draftCollection(owner);
+        assert.ok((await edit(owner, id, RISKY[0])).ok);
+        assert.ok((await pub.submitCollection(id)).ok);
+        const page = await collectionShown(id);
+        assert.ok((await edit(owner, id, words)).ok);
+        assert.deepEqual(await pub.moderateCollection(id, "approve", page), changed, label);
+        assert.deepEqual(await pub.moderateCollection(id, "approve"), changed, "a page that does not say what it showed");
+        assert.equal((await collection(id)).review_status, "pending_review", label);
+        const now = await pub.moderateCollection(id, "approve", await collectionShown(id));
+        assert.ok(now.ok && now.collection?.review_status === "approved", label);
+        assert.ok((await pub.moderateCollection(id, "reject")).ok, "taking it down never depends on it");
+      }
     });
 
     await t.test("a human's decision made while the gate reads a card stands", async () => {

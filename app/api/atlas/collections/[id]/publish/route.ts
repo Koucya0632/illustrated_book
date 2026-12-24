@@ -6,7 +6,6 @@ import { NextResponse } from "next/server";
 import { communityWriteRefusal } from "@/lib/atlas/community-gate";
 import { getCurrentUserId } from "@/lib/current-user";
 import { getOwnedAtlasCollection } from "@/lib/atlas-db";
-import { processAtlasCollectionSubmission } from "@/lib/atlas/collection-submit-pipeline";
 import { canSubmit } from "@/lib/atlas/lifecycle-rules";
 import { atlasPublication } from "@/lib/atlas/publication-live";
 import { publishAtlasShareImage, removeAtlasPublicObjects } from "@/lib/atlas/storage";
@@ -97,9 +96,14 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
     }
   }
 
-  // Text gate: clean submissions publish immediately, risky ones wait for a
-  // human. Never throws — a failure leaves the collection queued for review.
-  const outcome = await processAtlasCollectionSubmission(owned.collection);
+  // Text gate: clean submissions publish immediately, risky ones wait for a human.
+  const outcome = await publication.submitCollection(params.id);
+  if (!outcome.ok) {
+    // Decided or deleted while its cards were being screened.
+    return outcome.reason === "not_found"
+      ? NextResponse.json({ error: "not found" }, { status: 404 })
+      : NextResponse.json({ error: "not_submittable" }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
+  }
 
   return NextResponse.json(
     {

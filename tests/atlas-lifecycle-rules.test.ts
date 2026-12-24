@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { canSubmit, canWithdraw, isFinal, screenedText, sharedSpotOf, verdictStands } from "../lib/atlas/lifecycle-rules";
+import { canSubmit, canWithdraw, isFinal, screenedText, sharedSpotOf, verdictStands, wordsShown } from "../lib/atlas/lifecycle-rules";
 import {
   REPORT_REASONS,
   REPORT_REASON_LABELS,
@@ -26,18 +26,37 @@ test("the author submits from draft, rejected or withdrawn and withdraws only wh
 });
 
 test("the gate's verdict stands only for the words it read, on an item nobody has decided since", () => {
-  const read = { lemma: "提灯", display_zh_hant: "燈籠", note_zh_hant: null, review_status: "pending_auto" };
+  const read = {
+    lemma: "提灯", display_zh_hant: "燈籠", display_ja: "ちょうちん", display_en: "lantern", note_zh_hant: "祭典",
+    selected_candidate_id: "a", review_status: "pending_auto",
+  };
   assert.ok(verdictStands(read, { ...read }));
-  for (const change of [{ lemma: "改名" }, { display_zh_hant: "改名" }, { note_zh_hant: "改名" }]) {
+  assert.ok(verdictStands(read, { ...read, selected_candidate_id: "b" }), "confirmed again under the same names");
+  for (const change of [
+    { lemma: "改名" }, { display_zh_hant: "改名" }, { display_ja: "改名" }, { display_en: "改名" }, { note_zh_hant: "改名" },
+  ]) {
     assert.ok(!verdictStands(read, { ...read, ...change }), JSON.stringify(change));
   }
+  // 補充 fills the names nobody typed; the same text from another confirm was typed.
+  const unfilled = { ...read, display_zh_hant: read.lemma, display_ja: null, display_en: null };
+  assert.ok(verdictStands(unfilled, read));
+  assert.ok(!verdictStands(unfilled, { ...read, selected_candidate_id: "b" }));
+  assert.ok(!verdictStands(unfilled, { ...read, lemma: "改名" }), "補充 never renames the card");
   for (const review_status of ["approved", "pending_review", "rejected", "withdrawn", "takedown", "draft"]) {
     assert.ok(!verdictStands(read, { ...read, review_status }), review_status);
   }
-  // The gate itself reads exactly these words.
-  assert.deepEqual(screenedText(read), ["提灯", "燈籠", null]);
+  // The gate itself reads exactly these words: every name a person can type.
+  assert.deepEqual(screenedText(read), ["提灯", "燈籠", "ちょうちん", "lantern", "祭典"]);
   const gate = readFileSync(new URL("../lib/atlas/submit-pipeline.ts", import.meta.url), "utf8");
   assert.match(gate, /runAtlasTextModeration\(screenedText\(item\)\)/);
+});
+
+test("what an admin's page showed tells any change of words apart", () => {
+  const card = { lemma: "提灯", display_zh_hant: "燈籠", display_ja: null, display_en: null, note_zh_hant: null };
+  assert.equal(wordsShown(card), wordsShown({ ...card }));
+  // Including the same text moving to another name.
+  const variants = [{}, { lemma: "改" }, { display_zh_hant: "改" }, { display_ja: "改" }, { display_en: "改" }, { note_zh_hant: "改" }];
+  assert.equal(new Set(variants.map((v) => wordsShown({ ...card, ...v }))).size, variants.length);
 });
 
 test("a public row shows the spot only while shared and not taken off it", () => {

@@ -12,7 +12,9 @@
 //     again; it never moves a card out of review or out of a takedown.
 //   - The gate's verdict is about the words it read: a card renamed before that
 //     verdict publishes it waits for a human, on its own or in a 合集, and a
-//     human's decision made meanwhile stands.
+//     human's decision made meanwhile stands. A name 補充 fills in meanwhile
+//     is not a rename.
+//   - A human approves the words their page showed; anything else is refused.
 //   - The public row follows the owner's 景點 choice, including through a
 //     re-confirm and a 合集's publication.
 
@@ -23,7 +25,8 @@ import test from "node:test";
 import postgres from "postgres";
 import { ATLAS_SPOT_DDL } from "../lib/atlas/spot-schema";
 import { createAtlasPublication, type PublicationPorts, type ScreenDecision } from "../lib/atlas/publication";
-import { saveConfirmedItem } from "../lib/atlas/item-writes";
+import { saveConfirmedItem, writeEnrichment } from "../lib/atlas/item-writes";
+import { wordsShown } from "../lib/atlas/lifecycle-rules";
 import { collectionCoverPath } from "../lib/atlas/collection-cover";
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
@@ -108,6 +111,8 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       return itemId;
     }
     const item = async (id: string) => (await sql`SELECT * FROM user_atlas_items WHERE id = ${id}`)[0];
+    /** What the admin's page shows of the card right now, as it sends it back. */
+    const shown = async (id: string) => wordsShown((await item(id)) as Parameters<typeof wordsShown>[0]);
     const publicRow = async (id: string) => (await sql`SELECT * FROM atlas_public_items WHERE source_item_id = ${id}`)[0];
     const slugOf = async (id: string) => (await publicRow(id)).public_slug as string;
     async function live(owner: string): Promise<string> {
@@ -142,7 +147,7 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       assert.equal((await publicRow(id)).review_status, "takedown", "still hidden");
 
       // A human approves it: back up, and the reports that pulled it are closed.
-      const decided = await pub.moderate(id, "approve");
+      const decided = await pub.moderate(id, "approve", await shown(id));
       assert.ok(decided.ok);
       assert.equal((await publicRow(id)).review_status, "approved");
       const [open] = await sql`SELECT count(*)::int AS n FROM atlas_reports WHERE source_item_id = ${id} AND status = 'open'`;
@@ -251,7 +256,14 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
     async function reconfirm(
       owner: string,
       id: string,
-      input: { lemma?: string; displayZhHant?: string; spotId?: string | null; beforeCommit?: () => Promise<void> } = {},
+      input: {
+        lemma?: string;
+        displayZhHant?: string;
+        displayJa?: string;
+        displayEn?: string;
+        spotId?: string | null;
+        beforeCommit?: () => Promise<void>;
+      } = {},
     ) {
       const before = await item(id);
       const jobId = randomUUID(), candidateId = randomUUID();
@@ -264,7 +276,8 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
           itemId: id, exists: true, userId: owner, imageId: before.image_id, candidateId,
           targetLanguage: "ja", primaryLabel: "lantern",
           names: {
-            lemma, displayZhHant: input.displayZhHant ?? "燈籠", displayJa: null, displayEn: null,
+            lemma, displayZhHant: input.displayZhHant ?? "燈籠",
+            displayJa: input.displayJa ?? null, displayEn: input.displayEn ?? null,
             source: lemma === before.lemma ? "candidate" : "manual",
           },
           spotId: input.spotId ?? null, now: new Date(),
@@ -333,6 +346,8 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       for (const [when, change] of [
         ["screening", { lemma: "改名" }],
         ["screening", { displayZhHant: "改名" }],
+        ["screening", { displayJa: "改名" }],
+        ["screening", { displayEn: "改名" }],
         ["copying", { lemma: "改名" }],
       ] as const) {
         const id = await card(owner);
@@ -354,6 +369,88 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       meanwhile = {};
       assert.ok(out.ok && out.published);
       assert.equal((await publicRow(id)).review_status, "approved");
+    });
+
+    await t.test("the names 補充 fills in while the gate reads a card do not hold it back", async () => {
+      const owner = await user();
+      const id = await card(owner);
+      const { lemma } = await item(id);
+      // A card still waiting for its Chinese name carries the lemma in its place.
+      await sql`UPDATE user_atlas_items SET display_zh_hant = lemma WHERE id = ${id}`;
+      const fill = (displayZhHant: string) => sql.begin((tx) => writeEnrichment(tx, {
+        userId: owner, itemId: id, attempt: 1, now: new Date(),
+        fields: {
+          pronunciation: null, reading: null, readingSegments: null,
+          definitionTarget: null, definitionZh: null, definitionJa: null, definitionEn: null,
+          displayZhHant, displayJa: "ちょうちん", displayEn: "lantern", enrichment: {},
+        },
+      }));
+      meanwhile = { screening: () => fill("燈籠") };
+      const out = await pub.submit(owner, id);
+      meanwhile = {};
+      assert.ok(out.ok && out.published);
+      const row = await publicRow(id);
+      assert.deepEqual([row.lemma, row.display_zh_hant], [lemma, "燈籠"]);
+    });
+
+    await t.test("an admin's approval is for the words their page showed", async () => {
+      const owner = await user();
+      const changed = { ok: false, reason: "changed" };
+      const waiting = async () => {
+        const id = await card(owner);
+        screen = { ...approved("thumbs/x.webp"), reviewStatus: "pending_review", verdict: "flagged" };
+        assert.ok((await pub.submit(owner, id)).ok);
+        screen = approved("thumbs/x.webp");
+        return id;
+      };
+      for (const change of [{ lemma: "改名" }, { displayZhHant: "改名" }, { displayJa: "改名" }, { displayEn: "改名" }]) {
+        const label = JSON.stringify(change);
+        const id = await waiting();
+        const page = await shown(id);
+        await reconfirm(owner, id, change);
+        const copies = published.length;
+        assert.deepEqual(await pub.moderate(id, "approve", page), changed, label);
+        assert.equal(published.length, copies, "no public image is made for it");
+        assert.equal((await item(id)).review_status, "pending_review", label);
+        assert.equal(await publicRow(id), undefined, label);
+        // The page read again shows the new words, and those can be approved.
+        assert.ok((await pub.moderate(id, "approve", await shown(id))).ok, label);
+        assert.equal((await publicRow(id)).review_status, "approved", label);
+      }
+
+      // Renamed after the check, while the public image is copied.
+      const late = await waiting();
+      meanwhile = { copying: () => reconfirm(owner, late, { lemma: "改名" }) };
+      assert.deepEqual(await pub.moderate(late, "approve", await shown(late)), changed);
+      meanwhile = {};
+      assert.equal((await item(late)).review_status, "pending_review");
+      assert.equal(await publicRow(late), undefined);
+
+      // A page from before this was sent says nothing about what it showed.
+      assert.deepEqual(await pub.moderate(late, "approve"), changed);
+      // Taking something down never depends on it.
+      assert.ok((await pub.moderate(late, "reject")).ok);
+    });
+
+    await t.test("an admin's approval of a 合集 member is for the words their page showed, too", async () => {
+      const owner = await user();
+      const id = await card(owner);
+      screen = { ...approved("thumbs/x.webp"), reviewStatus: "pending_review", verdict: "flagged" };
+      assert.ok((await pub.submit(owner, id, { deferPublication: true })).ok);
+      screen = approved("thumbs/x.webp");
+      const collectionId = randomUUID();
+      await sql`INSERT INTO atlas_collections (id, owner_user_id, slug, title, target_language, review_status, content_review_approved_at)
+        VALUES (${collectionId}, ${owner}, ${"c-" + collectionId.slice(0, 8)}, '上野', 'ja', 'pending_review', now())`;
+      await sql`INSERT INTO atlas_collection_items (collection_id, source_item_id, position) VALUES (${collectionId}, ${id}, 0)`;
+
+      meanwhile = { copying: () => reconfirm(owner, id, { lemma: "改名" }) };
+      assert.deepEqual(await pub.moderate(id, "approve", await shown(id)), { ok: false, reason: "changed" });
+      meanwhile = {};
+      assert.equal((await item(id)).review_status, "pending_review");
+      assert.equal(await publicRow(id), undefined);
+
+      assert.deepEqual(await pub.moderate(id, "approve", await shown(id)), { ok: true, deferredToCollections: [collectionId] });
+      assert.equal((await publicRow(id)).lemma, "改名");
     });
 
     await t.test("a human's decision made while the gate reads a card stands", async () => {

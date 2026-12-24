@@ -19,6 +19,8 @@
 //     item is read again before that verdict publishes or approves it
 //     (`verdictStands`): one renamed meanwhile waits for a human, and one a
 //     human has decided meanwhile keeps that decision.
+//   - A human's approval is for the words their page showed (`wordsShown`). A
+//     card in review can still be renamed, so it is refused when they differ.
 //   - Reports count toward a takedown only while open; a human's decision
 //     closes them, so a re-approved item starts from zero.
 //   - A card's 景點 reaches the public row only while its owner shares it there
@@ -28,7 +30,7 @@
 // database comes in through `PublicationPorts`.
 
 import type postgres from "postgres";
-import { canSubmit, canWithdraw, sharedSpotOf, verdictStands } from "./lifecycle-rules";
+import { canSubmit, canWithdraw, sharedSpotOf, verdictStands, wordsShown } from "./lifecycle-rules";
 import { reportReason, TAKEDOWN_REASON_VALUES, type ReportTarget } from "./report-reasons";
 import { canShareToSpot, spotForCard, spotShareBlocked } from "../travel/spot-tagging";
 import type { AtlasCollectionRow, AtlasItemRow, AtlasModerationVerdict, AtlasPublicItemRow } from "./types";
@@ -63,6 +65,7 @@ export type Refusal =
   | "not_public"
   | "spot_share_blocked"
   | "invalid_reason"
+  | "changed"
   | "unsupported";
 
 export type Outcome<T extends object = object> = ({ ok: true } & T) | { ok: false; reason: Refusal };
@@ -286,56 +289,45 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
   }
 
   /**
-   * Publish the item. With `screened`, on the machine gate's verdict about that
-   * reading of it, which must still stand; without, on a human's decision.
+   * Act on a decision about an item, if it still speaks for the item as it is
+   * now: read again under its lock, so nothing changes between the two. Null
+   * when it does not, or the item is gone or taken down.
    */
-  async function approve(
+  async function onItemIf<T>(
     itemId: string,
-    imagePublicPath: string | null,
-    screened?: AtlasItemRow,
-  ): Promise<AtlasPublicItemRow | null> {
+    stands: (now: AtlasItemRow) => boolean,
+    act: (tx: Tx, item: AtlasItemRow) => Promise<T>,
+  ): Promise<T | null> {
     return sql.begin(async (tx) => {
       const [item] = await tx<AtlasItemRow[]>`
         SELECT * FROM user_atlas_items WHERE id = ${itemId}::uuid AND deleted_at IS NULL FOR UPDATE
       `;
-      if (!item || item.review_status === "takedown") return null;
-      if (screened && !verdictStands(screened, item)) return null;
-      return writePublicRow(tx, item, imagePublicPath);
-    }) as Promise<AtlasPublicItemRow | null>;
-  }
-
-  /** The gate cleared a 合集 member: approved, but not public until its 合集 is. */
-  async function approveForCollection(screened: AtlasItemRow): Promise<boolean> {
-    return sql.begin(async (tx) => {
-      const [item] = await tx<AtlasItemRow[]>`
-        SELECT * FROM user_atlas_items WHERE id = ${screened.id}::uuid AND deleted_at IS NULL FOR UPDATE
-      `;
-      if (!item || !verdictStands(screened, item)) return false;
-      await setReviewStatusIf(tx, item.id, "pending_auto", "approved");
-      return true;
-    }) as Promise<boolean>;
+      if (!item || item.review_status === "takedown" || !stands(item)) return null;
+      return act(tx, item);
+    }) as Promise<T | null>;
   }
 
   /**
    * Public image prepared for an approved item, exposed only when its 合集 goes
    * live. False when the item is no longer approved: renamed or decided while
-   * its image was copied. `byHuman` is an admin approving it now.
+   * its image was copied. An admin approving it now brings their own `stands`.
    */
   async function prepareForCollection(
     itemId: string,
     imagePublicPath: string,
-    { byHuman = false }: { byHuman?: boolean } = {},
+    stands: (now: AtlasItemRow) => boolean = (now) => now.review_status === "approved",
   ): Promise<boolean> {
-    const rows = await sql<{ id: string }[]>`
-      UPDATE user_atlas_items
-      SET visibility = 'private', review_status = 'approved',
-          public_slug = COALESCE(public_slug, 'atlas-' || left(id::text, 8)),
-          share_image_path = ${imagePublicPath}, updated_at = now()
-      WHERE id = ${itemId}::uuid AND deleted_at IS NULL
-        AND (review_status = 'approved' OR (${byHuman} AND review_status <> 'takedown'))
-      RETURNING id
-    `;
-    return rows.length > 0;
+    const prepared = await onItemIf(itemId, stands, async (tx) => {
+      await tx`
+        UPDATE user_atlas_items
+        SET visibility = 'private', review_status = 'approved',
+            public_slug = COALESCE(public_slug, 'atlas-' || left(id::text, 8)),
+            share_image_path = ${imagePublicPath}, updated_at = now()
+        WHERE id = ${itemId}::uuid
+      `;
+      return true;
+    });
+    return prepared ?? false;
   }
 
   /**
@@ -487,8 +479,13 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         await setReviewStatusIf(sql, item.id, "pending_auto", "pending_review");
         return { ok: true, item, reviewStatus: "pending_review", published: false, categories };
       };
+      const stands = (now: AtlasItemRow) => verdictStands(item, now);
       if (options.deferPublication) {
-        if (!(await approveForCollection(item))) return park();
+        const cleared = await onItemIf(item.id, stands, async (tx) => {
+          await setReviewStatusIf(tx, item.id, "pending_auto", "approved");
+          return true;
+        });
+        if (!cleared) return park();
         return { ok: true, item, reviewStatus: "approved", published: false, categories };
       }
       try {
@@ -497,7 +494,7 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
           publicItemId: item.public_slug ?? item.id,
           privateThumbPath: decision.thumbPath,
         });
-        const row = await approve(item.id, image.path, item);
+        const row = await onItemIf(item.id, stands, (tx, now) => writePublicRow(tx, now, image.path));
         if (!row) throw new Error("not approvable");
         return { ok: true, item, reviewStatus: "approved", published: true, categories };
       } catch {
@@ -534,10 +531,15 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       return result;
     },
 
-    /** A human's decision on an item, from the admin queue. */
+    /**
+     * A human's decision on an item, from the admin queue. An approval carries
+     * what their page showed of it (`wordsShown`) and is refused as `changed`
+     * when the card says something else by now.
+     */
     async moderate(
       itemId: string,
       action: "approve" | "reject" | "takedown",
+      shown?: string,
     ): Promise<Outcome<{ publicItem?: AtlasPublicItemRow; deferredToCollections?: string[] }>> {
       if (action === "takedown") return (await takedownItem(itemId)) ? { ok: true } : refuse("not_found");
 
@@ -560,13 +562,15 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       const item = await itemWithThumb(itemId);
       if (!item || item.review_status === "takedown") return refuse("not_found");
       if (!item.thumb_path) return refuse("not_allowed");
+      const stands = (now: AtlasItemRow) => wordsShown(now) === shown;
+      if (!stands(item)) return refuse("changed");
       const image = await ports.publishShareImage({
         publicItemId: item.public_slug ?? item.id,
         privateThumbPath: item.thumb_path,
       });
       const pending = await pendingCollectionIdsForItem(item.id);
       if (pending.length > 0) {
-        await prepareForCollection(item.id, image.path, { byHuman: true });
+        if (!(await prepareForCollection(item.id, image.path, stands))) return refuse("changed");
         const published: string[] = [];
         for (const id of pending) {
           const row = await publishCollection(id);
@@ -575,8 +579,8 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         await closeItemReports(sql, item.id);
         return { ok: true, deferredToCollections: published };
       }
-      const publicItem = await approve(item.id, image.path);
-      if (!publicItem) return refuse("not_found");
+      const publicItem = await onItemIf(item.id, stands, (tx, now) => writePublicRow(tx, now, image.path));
+      if (!publicItem) return refuse("changed");
       await closeItemReports(sql, item.id);
       return { ok: true, publicItem };
     },

@@ -2739,7 +2739,7 @@ async function main() {
     await migrateGrammarSchema(sql);
     // Before any content guard can fail the deploy — see lib/rls-lockdown.ts.
     const lockedEarly = await lockDownPublicTables(sql);
-    console.log(`[migrate] RLS lockdown: ${lockedEarly.length} table(s) fixed${lockedEarly.length ? ` (${lockedEarly.join(", ")})` : ""}.`);
+    console.log(`[migrate] table lockdown: ${lockedEarly.length} table(s) fixed${lockedEarly.length ? ` (${lockedEarly.join(", ")})` : ""}.`);
 
     // Seed categories BEFORE words: words.category is FK-constrained to
     // categories.id, so any newly added category must exist first or word
@@ -2778,7 +2778,7 @@ async function main() {
     await syncStorageBucketRules(sql);
     // Again, for anything created after the DDL (study_logs partitions).
     const lockedLate = await lockDownPublicTables(sql);
-    if (lockedLate.length) console.log(`[migrate] RLS lockdown (late): ${lockedLate.join(", ")}.`);
+    if (lockedLate.length) console.log(`[migrate] table lockdown (late): ${lockedLate.join(", ")}.`);
   } finally {
     await sql.end();
   }

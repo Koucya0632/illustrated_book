@@ -17,6 +17,7 @@ import {
   decideAtlasModeration,
   type AtlasModerationHit,
 } from "./moderation";
+import { screenedText } from "./lifecycle-rules";
 import type { ScreenDecision } from "./publication";
 import type { AtlasItemRow } from "./types";
 
@@ -51,7 +52,7 @@ export async function screenAtlasItem(item: AtlasItemRow): Promise<ScreenDecisio
   // Text fields ride along with the image; a clean photo with a spam caption
   // still needs a human. The author's name is not among them: it is screened
   // once at the 公開作者身分 step, not per submission.
-  hits = hits.concat(runAtlasTextModeration([item.lemma, item.display_zh_hant, item.note_zh_hant]));
+  hits = hits.concat(runAtlasTextModeration(screenedText(item)));
 
   const decision = decideAtlasModeration(hits, { degraded });
   return {

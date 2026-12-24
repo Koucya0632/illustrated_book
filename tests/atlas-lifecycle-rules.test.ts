@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { canSubmit, canWithdraw, isFinal, sharedSpotOf } from "../lib/atlas/lifecycle-rules";
+import { canSubmit, canWithdraw, isFinal, screenedText, sharedSpotOf, verdictStands } from "../lib/atlas/lifecycle-rules";
 import {
   REPORT_REASONS,
   REPORT_REASON_LABELS,
@@ -23,6 +23,21 @@ test("the author submits from draft, rejected or withdrawn and withdraws only wh
   assert.ok(canWithdraw("approved"));
   for (const s of ["draft", "pending_review", "rejected", "takedown", "withdrawn"]) assert.ok(!canWithdraw(s), s);
   assert.ok(isFinal("takedown") && !isFinal("withdrawn"));
+});
+
+test("the gate's verdict stands only for the words it read, on an item nobody has decided since", () => {
+  const read = { lemma: "提灯", display_zh_hant: "燈籠", note_zh_hant: null, review_status: "pending_auto" };
+  assert.ok(verdictStands(read, { ...read }));
+  for (const change of [{ lemma: "改名" }, { display_zh_hant: "改名" }, { note_zh_hant: "改名" }]) {
+    assert.ok(!verdictStands(read, { ...read, ...change }), JSON.stringify(change));
+  }
+  for (const review_status of ["approved", "pending_review", "rejected", "withdrawn", "takedown", "draft"]) {
+    assert.ok(!verdictStands(read, { ...read, review_status }), review_status);
+  }
+  // The gate itself reads exactly these words.
+  assert.deepEqual(screenedText(read), ["提灯", "燈籠", null]);
+  const gate = readFileSync(new URL("../lib/atlas/submit-pipeline.ts", import.meta.url), "utf8");
+  assert.match(gate, /runAtlasTextModeration\(screenedText\(item\)\)/);
 });
 
 test("a public row shows the spot only while shared and not taken off it", () => {

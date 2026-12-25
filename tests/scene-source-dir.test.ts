@@ -39,7 +39,7 @@ beforeEach(async () => {
   write("scenes/audio/post.q1.p1.mp3", "a clip");
   write("scenes/images/bg-post.jpg", await picture(200, 300));
   write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
-  write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/prop-parcel.png", "a prop");
+  write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/prop-parcel.png", await sharp({ create: { width: 10, height: 10, channels: 3, background: "red" } }).png().toBuffer());
   write("Tuji/Assets.xcassets/Scenes/prop-parcel.imageset/Contents.json", "{}");
   for (const script of ["validate-scenes", "check-word-ids", "generate-scene-audio"]) {
     write(`scripts/scenes/${script}.mjs`, `console.log("ok ${script}", process.argv.slice(2).join(" "));`);
@@ -98,6 +98,28 @@ test("a new picture without a licence source is not pushed", async () => {
 test("a photo that is not 2:3 is refused", async () => {
   write("scenes/images/bg-post.jpg", await picture(300, 300));
   await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*2:3/);
+});
+
+test("a new image used both as a background and prop needs both position data and an accessible label", async () => {
+  for (const step of [
+    { background: "bg-post", props: ["bg-post"] },
+    { background: "bg-post", replies: [{ text: "action", meaning: text, fits: true, says: false, show: ["bg-post"] }] },
+  ]) {
+    write("scenes/post.json", JSON.stringify(scene({ stage: { steps: { "post.q1": step } } })));
+    write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, source } }));
+    await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*label/);
+    write("scenes/images/index.json", JSON.stringify({ "bg-post": { backdrop, label, source } }));
+    const { pkg } = await readScene(ios, "scenes", "post", bundled());
+    const image = pkg.media.find(item => item.name === "bg-post");
+    assert.deepEqual(image?.backdrop, backdrop);
+    assert.deepEqual(image?.label, label);
+  }
+});
+
+test("a new picture's bytes must match its file extension", async () => {
+  const png = await sharp({ create: { width: 200, height: 300, channels: 3, background: "white" } }).png().toBuffer();
+  write("scenes/images/bg-post.jpg", png);
+  await assert.rejects(readScene(ios, "scenes", "post", bundled()), /bg-post.*format/);
 });
 
 test("a bundled picture's name cannot carry new bytes", async () => {
@@ -208,4 +230,64 @@ test("push reads every scene before it uploads any", async () => {
   const { deps, uploaded, saved } = fakes();
   await assert.rejects(pushScenes(deps, ios, ["post", "broken"]), /bg-nowhere/);
   assert.deepEqual([uploaded, saved], [[], []]);
+});
+
+test("push refuses protected-word fields in schema 3 even when an old checkout validator passes", async () => {
+  const q = { ...scene().questions[0], wordReveal: "afterResolution" };
+  write("scenes/post.json", JSON.stringify(scene({ questions: [q] })));
+  const { deps, uploaded, saved } = fakes();
+  await assert.rejects(pushScenes(deps, ios, ["post"]), /wordReveal/);
+  assert.equal(uploaded.length, 0);
+  assert.equal(saved.length, 0);
+});
+
+test("a null wordReveal keeps schema 3 compatibility and schema 99 remains a draft candidate", async () => {
+  const q = { ...scene().questions[0], wordReveal: null };
+  for (const version of [3, 99]) {
+    write("scenes/post.json", JSON.stringify(scene({ schemaVersion: version, questions: [q] })));
+    assert.equal((await readScene(ios, "scenes", "post", bundled())).pkg.scene.schemaVersion, version);
+  }
+});
+
+test("schema 3 cannot silently accept known schema 4-only fields", async () => {
+  const base = scene().questions[0];
+  const changes = [
+    { beforeQuestion: text }, { safetyAfterAttempt: text }, { response: { text: "old", action: text } },
+    { phrasings: [{ speaker: "driver" }] }, { phrasings: [{ speaker: "screen", screen: { interaction: "read-only" } }] },
+    { phrasings: [{ speaker: "screen", screen: { choiceOrder: ["a"] } }] },
+  ];
+  for (const change of changes) {
+    write("scenes/post.json", JSON.stringify(scene({ questions: [{ ...base, ...change }] })));
+    const { deps, uploaded } = fakes();
+    await assert.rejects(pushScenes(deps, ios, ["post"]), /requires schema 4/);
+    assert.equal(uploaded.length, 0);
+  }
+});
+
+test("schema 4 protected screen needs localized context; unknown formats stay draftable", async () => {
+  const base = { ...scene().questions[0], kind: "screen", wordReveal: "afterResolution" };
+  write("scenes/post.json", JSON.stringify(scene({ schemaVersion: 4, questions: [base] })));
+  await assert.rejects(readScene(ios, "scenes", "post", bundled()), /beforeQuestion/);
+  const withContext = { ...base, beforeQuestion: text };
+  write("scenes/post.json", JSON.stringify(scene({ schemaVersion: 4, questions: [withContext] })));
+  await readScene(ios, "scenes", "post", bundled());
+  write("scenes/post.json", JSON.stringify(scene({ schemaVersion: 99, questions: [base] })));
+  assert.equal((await readScene(ios, "scenes", "post", bundled())).pkg.scene.schemaVersion, 99);
+});
+
+test("schema 4 wordReveal accepts only afterResolution and schema 3 accepts explicit null fields", async () => {
+  const plain = scene().questions[0];
+  const nullFields = { ...plain, wordReveal: null, beforeQuestion: null, safetyAfterAttempt: null,
+    response: { text: "old", action: null },
+    phrasings: [{ ...plain.phrasings[0], screen: { interaction: null, choiceOrder: null } }] };
+  write("scenes/post.json", JSON.stringify(scene({ questions: [nullFields] })));
+  await readScene(ios, "scenes", "post", bundled());
+  for (const value of ["beforeResolution", false, 0]) {
+    const question = { ...plain, wordReveal: value };
+    write("scenes/post.json", JSON.stringify(scene({ schemaVersion: 4, questions: [question] })));
+    await assert.rejects(readScene(ios, "scenes", "post", bundled()), /wordReveal/);
+  }
+  const future = { ...plain, wordReveal: "afterResolution", phrasings: [{ speaker: "future-speaker" }] };
+  write("scenes/post.json", JSON.stringify(scene({ schemaVersion: 99, questions: [future] })));
+  await readScene(ios, "scenes", "post", bundled());
 });

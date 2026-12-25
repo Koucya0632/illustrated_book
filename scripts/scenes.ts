@@ -23,8 +23,15 @@ import {
 } from "../lib/scenes/releases";
 import { checkSources, readGroups, readScene } from "../lib/scenes/source-dir";
 import { ensurePublicBucket, listPublicObjects, putPublicObject, removePublicObjects } from "../lib/storage/public-writer";
+import { publicObjectUrl } from "../lib/storage/public-objects";
+import { readPublicSceneObject } from "../lib/scenes/read-public-object";
 
 const BUNDLED = "Tuji/Resources/Scenes";
+
+async function readSceneObject(file: string): Promise<Buffer> {
+  if (!/^[0-9a-f]{64}\.(json|mp3|png|jpg)$/.test(file)) throw new Error("invalid scene object name");
+  return readPublicSceneObject(publicObjectUrl("scene-media", `files/${file}`));
+}
 
 const storage: SceneStorage = {
   async stored() {
@@ -81,14 +88,14 @@ async function main() {
           if (from.join("\n") === to.join("\n")) return;
           for (const line of from) if (!to.includes(line)) console.log(`- ${line}`);
           for (const line of to) console.log(`${from.includes(line) ? " " : "+"} ${line}`);
-        });
+        }, readSceneObject);
         console.log("published");
         return;
       }
       case "rollback": {
         if (rest.length !== 1) throw new Error("rollback needs one scene id");
         const [id] = rest;
-        const result = await rollback(sql, id, async pkg => { await uploadScenes(storage, [{ pkg, files: new Map() }]); });
+        const result = await rollback(sql, id, async pkg => { await uploadScenes(storage, [{ pkg, files: new Map() }]); }, readSceneObject);
         console.log("withdrawn" in result ? `${id}: taken down` : `${id}: r${result.restoredFrom} is published again as r${result.revision}`);
         return;
       }

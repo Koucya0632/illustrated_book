@@ -308,9 +308,15 @@ function dictionarySplit(
   dict: FuriganaDict
 ): FuriganaSegment[] | null {
   const chars = [...term];
+  // Whether the rest can be split depends only on where we are in the headword
+  // and in the reading. Many decompositions meet at the same place, so one that
+  // already led nowhere is not searched again.
+  const failed = new Set<string>();
 
   const walk = (i: number, pos: number): FuriganaSegment[] | null => {
     if (i === chars.length) return pos === reading.length ? [] : null;
+    const place = `${i}:${pos}`;
+    if (failed.has(place)) return null;
 
     // A character the headword already spells in kana reads as itself.
     if (!isKanji(chars[i]) && reading.startsWith(chars[i], pos)) {
@@ -332,6 +338,7 @@ function dictionarySplit(
         }
       }
     }
+    failed.add(place);
     return null;
   };
 

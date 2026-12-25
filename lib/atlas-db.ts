@@ -28,6 +28,12 @@ import {
 } from "./atlas/collection-membership";
 import { atlasContainsPattern } from "./atlas/public-query";
 import { collectionCoverPath } from "./atlas/collection-cover";
+import {
+  deleteImageCascade,
+  deleteItemCascade,
+  storagePathsForUser,
+  type AtlasStorageCleanupPaths,
+} from "./atlas/deletion";
 import type { ReportReason, ReportTarget } from "./atlas/report-reasons";
 
 function requireSql() {
@@ -814,118 +820,23 @@ export async function insertAtlasStudyLog(input: {
   `;
 }
 
-export interface AtlasStorageCleanupPaths {
-  privatePaths: string[];
-  publicPaths: string[];
-}
-
-export async function getAtlasStoragePathsForUser(
-  userId: string,
-): Promise<AtlasStorageCleanupPaths> {
-  const sql = requireSql();
-  const privateRows = await sql<{ original_path: string; thumb_path: string; recognition_path: string }[]>`
-    SELECT original_path, thumb_path, recognition_path
-    FROM user_atlas_images
-    WHERE user_id = ${userId}::uuid
-  `;
-  const publicRows = await sql<{ image_public_path: string | null }[]>`
-    SELECT image_public_path
-    FROM atlas_public_items
-    WHERE owner_user_id = ${userId}::uuid
-      AND image_public_path IS NOT NULL
-  `;
-  const collectionAvatarRows = await sql<{ avatar_private_path: string | null }[]>`
-    SELECT avatar_private_path
-    FROM atlas_collections
-    WHERE owner_user_id = ${userId}::uuid
-      AND avatar_private_path IS NOT NULL
-  `;
-  const collectionAvatarPaths = collectionAvatarRows
-    .map((row) => row.avatar_private_path)
-    .filter((path): path is string => Boolean(path));
-  return {
-    privatePaths: privateRows.flatMap((row) => [
-      row.original_path,
-      row.thumb_path,
-      row.recognition_path,
-    ]).concat(
-      collectionAvatarPaths.filter((path) => !path.startsWith("collections/")),
-    ),
-    publicPaths: publicRows
-      .map((row) => row.image_public_path)
-      .filter((path): path is string => Boolean(path))
-      .concat(collectionAvatarPaths.filter((path) => path.startsWith("collections/"))),
-  };
+// What a deletion leaves to remove from storage: lib/atlas/deletion.ts.
+export async function getAtlasStoragePathsForUser(userId: string): Promise<AtlasStorageCleanupPaths> {
+  return storagePathsForUser(requireSql(), userId);
 }
 
 export async function deleteAtlasImageCascade(
   userId: string,
   imageId: string,
 ): Promise<AtlasStorageCleanupPaths | null> {
-  const sql = requireSql();
-  const imageRows = await sql<{
-    original_path: string;
-    thumb_path: string;
-    recognition_path: string;
-  }[]>`
-    SELECT original_path, thumb_path, recognition_path
-    FROM user_atlas_images
-    WHERE user_id = ${userId}::uuid
-      AND id = ${imageId}::uuid
-      AND deleted_at IS NULL
-    LIMIT 1
-  `;
-  const image = imageRows[0];
-  if (!image) return null;
-
-  const publicRows = await sql<{ image_public_path: string | null }[]>`
-    SELECT p.image_public_path
-    FROM atlas_public_items p
-    JOIN user_atlas_items i
-      ON i.id = p.source_item_id
-     AND i.user_id = ${userId}::uuid
-     AND i.image_id = ${imageId}::uuid
-    WHERE p.owner_user_id = ${userId}::uuid
-      AND p.image_public_path IS NOT NULL
-  `;
-
-  await sql.begin(async (tx) => {
-    await tx`
-      DELETE FROM user_atlas_study_logs
-      WHERE user_id = ${userId}::uuid
-        AND image_id = ${imageId}::uuid
-    `;
-    await tx`
-      DELETE FROM user_atlas_images
-      WHERE user_id = ${userId}::uuid
-        AND id = ${imageId}::uuid
-    `;
-  });
-
-  return {
-    privatePaths: [image.original_path, image.thumb_path, image.recognition_path],
-    publicPaths: publicRows
-      .map((row) => row.image_public_path)
-      .filter((path): path is string => Boolean(path)),
-  };
+  return deleteImageCascade(requireSql(), userId, imageId);
 }
 
 export async function deleteAtlasItemCascade(
   userId: string,
   itemId: string,
 ): Promise<AtlasStorageCleanupPaths | null> {
-  const sql = requireSql();
-  const rows = await sql<{ image_id: string }[]>`
-    SELECT image_id
-    FROM user_atlas_items
-    WHERE user_id = ${userId}::uuid
-      AND id = ${itemId}::uuid
-      AND deleted_at IS NULL
-    LIMIT 1
-  `;
-  const item = rows[0];
-  if (!item) return null;
-  return deleteAtlasImageCascade(userId, item.image_id);
+  return deleteItemCascade(requireSql(), userId, itemId);
 }
 
 export async function cleanupOldAtlasRawResponses(retentionDays = 30): Promise<number> {

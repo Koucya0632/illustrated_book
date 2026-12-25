@@ -10,6 +10,8 @@
 //   - A card withdrawn, rejected, taken down or pulled back by reports leaves no
 //     photo in the public bucket, whichever name it was copied under and even
 //     when it was decided while the copy was being made.
+//   - Deleting a card, its photo or its author's account takes every public
+//     photo along, those no public row names included.
 //   - Withdrawing and a takedown end sharing to a 景點; a takedown is final.
 //   - A re-confirm takes a live card off 物見 until its author submits it
 //     again; it never moves a card out of review or out of a takedown.
@@ -30,6 +32,7 @@ import test from "node:test";
 import postgres from "postgres";
 import { ATLAS_SPOT_DDL } from "../lib/atlas/spot-schema";
 import { createAtlasPublication, type PublicationPorts, type ScreenDecision } from "../lib/atlas/publication";
+import { deleteImageCascade, deleteItemCascade, storagePathsForUser } from "../lib/atlas/deletion";
 import { saveConfirmedItem, writeEnrichment } from "../lib/atlas/item-writes";
 import { collectionWordsShown, wordsShown } from "../lib/atlas/lifecycle-rules";
 import { collectionCoverPath } from "../lib/atlas/collection-cover";
@@ -335,6 +338,105 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       await pub.submit(owner, approvedMeanwhile);
       meanwhile = {};
       assert.deepEqual(await photos(approvedMeanwhile), [(await publicRow(approvedMeanwhile)).image_public_path]);
+    });
+
+    await t.test("deleting a card, its photo or the account takes every public photo along", async () => {
+      const ready = async (owner: string, id: string) => {
+        assert.ok((await pub.submit(owner, id, { deferPublication: true })).ok);
+        assert.equal(await prepare(id), true);
+      };
+      const cards: Record<string, { copies: number; make: (owner: string) => Promise<string> }> = {
+        live: { copies: 1, make: live },
+        "renamed while live": {
+          copies: 1,
+          make: async (owner) => {
+            const id = await live(owner);
+            await reconfirm(owner, id, { lemma: "改名" });
+            return id;
+          },
+        },
+        "waiting for its 合集": {
+          copies: 1,
+          make: async (owner) => {
+            const id = await card(owner);
+            await ready(owner, id);
+            return id;
+          },
+        },
+        "copied under both names": {
+          copies: 2,
+          make: async (owner) => {
+            const id = await live(owner);
+            await reconfirm(owner, id, { lemma: "改名" });
+            await ready(owner, id);
+            return id;
+          },
+        },
+        "taken down while storage was failing": {
+          copies: 1,
+          make: async (owner) => {
+            const id = await live(owner);
+            const silent = t.mock.method(console, "error", () => {});
+            removalFails = true;
+            await pub.moderate(id, "takedown");
+            removalFails = false;
+            silent.mock.restore();
+            return id;
+          },
+        },
+      };
+      const deletions = {
+        card: (owner: string, id: string) => deleteItemCascade(sql, owner, id),
+        photo: async (owner: string, id: string) => deleteImageCascade(sql, owner, (await item(id)).image_id),
+        account: (owner: string) => storagePathsForUser(sql, owner),
+      };
+      for (const [state, { copies, make }] of Object.entries(cards)) {
+        for (const [what, remove] of Object.entries(deletions)) {
+          const owner = await user();
+          const id = await make(owner);
+          const before = await photos(id);
+          assert.equal(before.length, copies, state);
+          const left = await remove(owner, id);
+          await ports.removePublicObjects(left!.publicPaths);
+          assert.deepEqual(before.filter((path) => bucket.has(path)), [], `${what}, ${state}`);
+          assert.deepEqual(left!.privatePaths, ["o.webp", "thumbs/x.webp", "r.webp"]);
+        }
+      }
+    });
+
+    await t.test("a card deleted while it is going public leaves no photo", async () => {
+      const owner = await user();
+      for (const when of ["screening", "copying"] as const) {
+        const id = await card(owner);
+        const before = new Set(bucket);
+        meanwhile = {
+          [when]: async () => {
+            const left = await deleteItemCascade(sql, owner, id);
+            await ports.removePublicObjects(left!.publicPaths);
+          },
+        };
+        const out = await pub.submit(owner, id);
+        meanwhile = {};
+        assert.ok(out.ok && !out.published, when);
+        assert.equal(await item(id), undefined, when);
+        assert.deepEqual([...bucket].filter((path) => !before.has(path)), [], when);
+      }
+    });
+
+    await t.test("a deletion leaves other people's photos, and asks nothing about a card never submitted", async () => {
+      const owner = await user(), other = await user();
+      const mine = await live(owner), theirs = await live(other);
+      const kept = await photos(theirs);
+      assert.equal(await deleteItemCascade(sql, owner, theirs), null);
+      assert.equal(await deleteImageCascade(sql, owner, (await item(theirs)).image_id), null);
+      assert.ok(await item(theirs));
+      const draft = await card(owner);
+      const { publicPaths } = await storagePathsForUser(sql, owner);
+      assert.ok(!publicPaths.some((path) => kept.includes(path)));
+      assert.ok(!publicPaths.some((path) => path.startsWith(draft)), "an account can hold thousands of these");
+      assert.deepEqual((await deleteItemCascade(sql, owner, draft))!.publicPaths, []);
+      assert.ok(await item(mine));
+      assert.equal(await item(draft), undefined);
     });
 
     await t.test("a takedown stands even when its photo cannot be deleted, and says so in the log", async (tt) => {

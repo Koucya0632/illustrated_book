@@ -42,11 +42,12 @@ import {
   canWithdraw,
   collectionText,
   collectionWordsShown,
+  publicPhotoPaths,
   sharedSpotOf,
-  shareImagePath,
   verdictStands,
   wordsShown,
   type CollectionWords,
+  type PublicPhotoNames,
 } from "./lifecycle-rules";
 import { decideAtlasModeration, moderationScores, runAtlasTextModeration } from "./moderation";
 import { reportReason, TAKEDOWN_REASON_VALUES, type ReportTarget } from "./report-reasons";
@@ -227,25 +228,17 @@ async function hidePublicRow(tx: Tx, itemId: string, hiding: Hiding): Promise<vo
  * Hide an item's public row and forget its public photo. Returns every path
  * that photo can have in the bucket, for the caller to delete once this has
  * committed: an orphaned object is better than a public card without one.
- *
- * Both names a copy is made under are always among them. A rename, or a copy
- * for a 合集 after one of its own, leaves an object no row names any more.
  */
 async function takeOff(tx: Tx, itemId: string, hiding: Hiding): Promise<string[]> {
-  const rows = await tx<{ public_slug: string | null; share_image_path: string | null; image_public_path: string | null }[]>`
-    SELECT i.public_slug, i.share_image_path, pi.image_public_path
+  const rows = await tx<PublicPhotoNames[]>`
+    SELECT i.id, i.public_slug, i.share_image_path, pi.image_public_path
     FROM user_atlas_items i
     LEFT JOIN atlas_public_items pi ON pi.source_item_id = i.id
     WHERE i.id = ${itemId}::uuid
   `;
   await hidePublicRow(tx, itemId, hiding);
   await tx`UPDATE user_atlas_items SET share_image_path = NULL WHERE id = ${itemId}::uuid`;
-  const paths = rows.flatMap((row) => [
-    row.image_public_path,
-    row.share_image_path,
-    row.public_slug && shareImagePath(row.public_slug),
-  ]);
-  return [...new Set([...paths, shareImagePath(itemId)])].filter((path): path is string => Boolean(path));
+  return [...new Set(rows.flatMap(publicPhotoPaths))];
 }
 
 /**

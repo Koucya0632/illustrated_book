@@ -355,7 +355,7 @@ export default async function MarketingHomePage() {
             <article className="bg-tuji-ink p-7 text-tuji-paper sm:p-9">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h3 className="font-display text-2xl font-extrabold">{mt(lang, "price.member")}</h3>
-                <span className="font-display text-2xl font-extrabold">US$1.99</span>
+                <span className="font-display text-2xl font-extrabold">US$2.99</span>
               </div>
               <ul className="mt-5 list-disc space-y-2 pl-5 text-tuji-paper/85">
                 <li>{mt(lang, "price.member1")}</li>

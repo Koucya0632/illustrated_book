@@ -15,6 +15,8 @@
 // 沒變的是那條界線：**沒過閘的照片不會出現在物見**。變的只是「過閘」不再一定要
 // 整個合集陪著跑一次。
 
+import { canSubmit } from "./lifecycle-rules";
+
 /** 成員可以等合集一起送審的狀態：沒上架，也不在審核途中。 */
 export const ATLAS_COLLECTION_OPEN_STATUSES = ["draft", "rejected", "withdrawn"] as const;
 
@@ -38,6 +40,34 @@ export function collectionAcceptsUnpublishedMembers(reviewStatus: string): boole
  */
 export function memberNeedsOwnReview(collectionReviewStatus: string): boolean {
   return !collectionAcceptsUnpublishedMembers(collectionReviewStatus);
+}
+
+type SubmitRefusal = { ok: false; reason: string; retryAfterSeconds?: number };
+
+/**
+ * 公開合集時，把還沒公開的成員依序送去過閘；沒過的列在 `problemItemIds`。
+ *
+ * 作者的送審次數用完時停在那一張，把那個拒絕原樣交回去：合集不能這時候送審，
+ * 沒送出去的成員會讓它卡在審核中，作者也不能再送一次。已經過閘的成員保留結果，
+ * 下次公開合集時從剩下的接著送。
+ */
+export async function submitMembers(
+  members: { id: string; review_status: string; eligible: boolean }[],
+  submit: (itemId: string) => Promise<{ ok: true; reviewStatus: string } | SubmitRefusal>,
+): Promise<{ ok: true; problemItemIds: string[] } | SubmitRefusal> {
+  const problemItemIds: string[] = [];
+  for (const member of members) {
+    if (member.eligible && member.review_status === "approved") continue;
+    // 被退回過的不跟著合集重送，要作者自己單獨送。
+    if (!member.eligible || member.review_status === "rejected" || !canSubmit(member.review_status)) {
+      problemItemIds.push(member.id);
+      continue;
+    }
+    const outcome = await submit(member.id);
+    if (!outcome.ok && (outcome.reason === "rate_limited" || outcome.reason === "unavailable")) return outcome;
+    if (!outcome.ok || outcome.reviewStatus !== "approved") problemItemIds.push(member.id);
+  }
+  return { ok: true, problemItemIds };
 }
 
 /**

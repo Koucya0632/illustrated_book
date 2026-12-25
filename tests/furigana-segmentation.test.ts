@@ -4,6 +4,7 @@ import {
   parseFuriganaEntry,
   segmentFurigana,
   type FuriganaDict,
+  type FuriganaEntry,
   type FuriganaSegment,
 } from "../lib/kana";
 
@@ -22,13 +23,18 @@ const ROWS = [
   "器|き|0:き",
 ];
 
-const dict: FuriganaDict = ROWS.reduce((map, row) => {
-  const [surface, reading, segments] = row.split("|");
-  const entries = map.get(surface) ?? [];
-  entries.push({ reading, segments });
-  map.set(surface, entries);
+function dictOf(rows: readonly string[]): Map<string, FuriganaEntry[]> {
+  const map = new Map<string, FuriganaEntry[]>();
+  for (const row of rows) {
+    const [surface, reading, segments] = row.split("|");
+    const entries = map.get(surface) ?? [];
+    entries.push({ reading, segments });
+    map.set(surface, entries);
+  }
   return map;
-}, new Map<string, { reading: string; segments: string }[]>());
+}
+
+const dict: FuriganaDict = dictOf(ROWS);
 
 /**
  * The two invariants every split must satisfy: it re-spells the headword, and
@@ -143,4 +149,40 @@ test("a split is never allowed to rewrite kana the headword spells itself", () =
   // 2026-08-06 repair exists for. 保湿 matches, but クリーム cannot align to
   // くりいむ, and no variant rule is permitted to bend the headword to fit.
   assert.equal(segmentFurigana("保湿クリーム", "ほしつくりいむ", dict), null);
+});
+
+test("a word whose first reading leads nowhere is split with the next one", () => {
+  // 背 is せ or せい. Taking せ leaves 格好 facing いかっこう, so that path ends;
+  // せい reaches the same character one kana later and does work.
+  const words = dictOf(["背|せ|0:せ", "背|せい|0:せい", "格好|かっこう|0:かっ;1:こう"]);
+  assert.deepEqual(segmentFurigana("背格好", "せいかっこう", words), [
+    { text: "背", ruby: "せい" },
+    { text: "格", ruby: "かっ" },
+    { text: "好", ruby: "こう" },
+  ]);
+});
+
+test("a long name made of repeated words is split within a second", () => {
+  // 々 has no reading of its own here, so the name falls back to one block.
+  const words = dictOf([
+    "大学生|だいがくせい|0:だい;1:がく;2:せい",
+    "大学|だいがく|0:だい;1:がく",
+    "学生|がくせい|0:がく;1:せい",
+    "大|だい|0:だい",
+    "学|がく|0:がく",
+    "生|せい|0:せい",
+  ]);
+  const term = "大学生".repeat(39) + "々";
+  const reading = "だいがくせい".repeat(39);
+
+  // Checking the clock on each lookup ends the test as soon as it is too slow.
+  const deadline = performance.now() + 1000;
+  const timed: FuriganaDict = Object.assign(words, {
+    get(surface: string) {
+      assert.ok(performance.now() < deadline, "still searching after one second");
+      return Map.prototype.get.call(words, surface) as FuriganaEntry[] | undefined;
+    },
+  });
+
+  assert.deepEqual(segmentFurigana(term, reading, timed), [{ text: term, ruby: reading }]);
 });

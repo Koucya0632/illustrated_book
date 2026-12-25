@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "crypto";
 import { createServiceRoleClient } from "@/lib/supabase/server";
+import { shareImagePath } from "@/lib/atlas/lifecycle-rules";
 import { publicObjectUrl } from "@/lib/storage/public-objects";
 import {
   ensurePublicBucket,
@@ -221,7 +222,7 @@ export async function publishAtlasShareImage(input: {
 }): Promise<{ path: string; publicUrl: string }> {
   await ensureAtlasPublicBucket();
   const bytes = await downloadAtlasObject(input.privateThumbPath);
-  const path = `${input.publicItemId}/thumb.webp`;
+  const path = shareImagePath(input.publicItemId);
   const publicUrl = await putPublicObject(ATLAS_PUBLIC_BUCKET, path, bytes, {
     contentType: "image/webp",
     upsert: true,

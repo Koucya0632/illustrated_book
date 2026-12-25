@@ -14,6 +14,9 @@
 //   - One writer of the public row (`writePublicRow`) and one hider
 //     (`hidePublicRow`), so single publish, 合集 publish, withdraw, takedown,
 //     reject and report escalation cannot disagree about what that row says.
+//   - A card withdrawn, rejected, taken down or pulled back by reports leaves no
+//     photo in the public bucket (`takeOff`), nor does a copy made for a decision
+//     that no longer stood (`discardCopy`). Approving it again copies it again.
 //   - Each transition re-reads its row `FOR UPDATE` inside its own transaction.
 //   - The gate's verdict is about the words it read. It takes seconds, so the
 //     item is read again before that verdict publishes or approves it
@@ -40,6 +43,7 @@ import {
   collectionText,
   collectionWordsShown,
   sharedSpotOf,
+  shareImagePath,
   verdictStands,
   wordsShown,
   type CollectionWords,
@@ -199,27 +203,49 @@ export async function withdrawRenamedItem(tx: Tx, itemId: string): Promise<void>
     WHERE id = ${itemId}::uuid AND review_status = 'approved'
     RETURNING id
   `;
-  if (item) await hidePublicRow(tx, itemId, { status: "withdrawn", clearImage: true, clearSpot: true });
+  if (item) await hidePublicRow(tx, itemId, { status: "withdrawn", clearSpot: true });
 }
 
-/** Hide an item's public row. Returns the public image path it had. */
-async function hidePublicRow(
-  tx: Tx,
-  itemId: string,
-  options: { status: "withdrawn" | "takedown"; clearImage: boolean; clearSpot: boolean },
-): Promise<string | null> {
-  const [before] = await tx<{ image_public_path: string | null }[]>`
-    SELECT image_public_path FROM atlas_public_items WHERE source_item_id = ${itemId}::uuid LIMIT 1
-  `;
+interface Hiding {
+  status: "withdrawn" | "takedown";
+  clearSpot: boolean;
+}
+
+/** Hide an item's public row. */
+async function hidePublicRow(tx: Tx, itemId: string, hiding: Hiding): Promise<void> {
   await tx`
     UPDATE atlas_public_items
-    SET review_status = ${options.status},
-        image_public_path = CASE WHEN ${options.clearImage} THEN NULL ELSE image_public_path END,
-        spot_id = CASE WHEN ${options.clearSpot} THEN NULL ELSE spot_id END,
+    SET review_status = ${hiding.status},
+        image_public_path = NULL,
+        spot_id = CASE WHEN ${hiding.clearSpot} THEN NULL ELSE spot_id END,
         updated_at = now()
     WHERE source_item_id = ${itemId}::uuid
   `;
-  return before?.image_public_path ?? null;
+}
+
+/**
+ * Hide an item's public row and forget its public photo. Returns every path
+ * that photo can have in the bucket, for the caller to delete once this has
+ * committed: an orphaned object is better than a public card without one.
+ *
+ * Both names a copy is made under are always among them. A rename, or a copy
+ * for a 合集 after one of its own, leaves an object no row names any more.
+ */
+async function takeOff(tx: Tx, itemId: string, hiding: Hiding): Promise<string[]> {
+  const rows = await tx<{ public_slug: string | null; share_image_path: string | null; image_public_path: string | null }[]>`
+    SELECT i.public_slug, i.share_image_path, pi.image_public_path
+    FROM user_atlas_items i
+    LEFT JOIN atlas_public_items pi ON pi.source_item_id = i.id
+    WHERE i.id = ${itemId}::uuid
+  `;
+  await hidePublicRow(tx, itemId, hiding);
+  await tx`UPDATE user_atlas_items SET share_image_path = NULL WHERE id = ${itemId}::uuid`;
+  const paths = rows.flatMap((row) => [
+    row.image_public_path,
+    row.share_image_path,
+    row.public_slug && shareImagePath(row.public_slug),
+  ]);
+  return [...new Set([...paths, shareImagePath(itemId)])].filter((path): path is string => Boolean(path));
 }
 
 /**
@@ -326,6 +352,27 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
     return row ?? null;
   }
 
+  /** Never fails the transition it follows; what is left behind is in the log. */
+  async function deletePhotos(itemId: string, paths: string[]): Promise<void> {
+    if (paths.length === 0) return;
+    try {
+      await ports.removePublicObjects(paths);
+    } catch (error) {
+      console.error("[atlas] public photo not removed", { itemId, paths, error: String(error) });
+    }
+  }
+
+  /** A copy made for a decision that no longer stood: deleted, unless the card uses it by now. */
+  async function discardCopy(itemId: string, path: string): Promise<void> {
+    const [used] = await sql`
+      SELECT 1 FROM user_atlas_items i
+      LEFT JOIN atlas_public_items pi ON pi.source_item_id = i.id
+      WHERE i.id = ${itemId}::uuid AND (i.share_image_path = ${path} OR pi.image_public_path = ${path})
+      LIMIT 1
+    `;
+    if (!used) await deletePhotos(itemId, [path]);
+  }
+
   /**
    * Act on a decision about an item, if it still speaks for the item as it is
    * now: read again under its lock, so nothing changes between the two. Null
@@ -345,10 +392,22 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
     }) as Promise<T | null>;
   }
 
+  /** Make an item live with the photo just copied for it. Null, and no copy left, when the decision no longer stands. */
+  async function publishWithCopy(
+    itemId: string,
+    imagePublicPath: string,
+    stands: (now: AtlasItemRow) => boolean,
+  ): Promise<AtlasPublicItemRow | null> {
+    const row = await onItemIf(itemId, stands, (tx, now) => writePublicRow(tx, now, imagePublicPath));
+    if (!row) await discardCopy(itemId, imagePublicPath);
+    return row;
+  }
+
   /**
    * Public image prepared for an approved item, exposed only when its 合集 goes
    * live. False when the item is no longer approved: renamed or decided while
-   * its image was copied. An admin approving it now brings their own `stands`.
+   * its image was copied; that copy is deleted again. An admin approving it now
+   * brings their own `stands`.
    */
   async function prepareForCollection(
     itemId: string,
@@ -365,6 +424,7 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       `;
       return true;
     });
+    if (!prepared) await discardCopy(itemId, imagePublicPath);
     return prepared ?? false;
   }
 
@@ -433,18 +493,21 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
   }
 
   async function takedownItem(itemId: string): Promise<boolean> {
-    return sql.begin(async (tx) => {
+    const photos = await sql.begin(async (tx) => {
       const [item] = await tx<{ id: string }[]>`
         UPDATE user_atlas_items
         SET review_status = 'takedown', visibility = 'private', spot_shared = false, updated_at = now()
         WHERE id = ${itemId}::uuid
         RETURNING id
       `;
-      if (!item) return false;
-      await hidePublicRow(tx, itemId, { status: "takedown", clearImage: false, clearSpot: true });
+      if (!item) return null;
+      const paths = await takeOff(tx, itemId, { status: "takedown", clearSpot: true });
       await closeItemReports(tx, itemId);
-      return true;
-    }) as Promise<boolean>;
+      return paths;
+    });
+    if (!photos) return false;
+    await deletePhotos(itemId, photos);
+    return true;
   }
 
   async function setCollectionStatus(id: string, status: "rejected" | "takedown"): Promise<AtlasCollectionRow | null> {
@@ -522,7 +585,12 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       const categories = decision.categories;
 
       if (decision.reviewStatus !== "approved") {
-        await setReviewStatusIf(sql, item.id, "pending_auto", decision.reviewStatus);
+        const photos = await onItemIf(item.id, (now) => now.review_status === "pending_auto", async (tx) => {
+          await setReviewStatusIf(tx, item.id, "pending_auto", decision.reviewStatus);
+          // One renamed while live still had the photo it was approved with.
+          return decision.reviewStatus === "rejected" ? takeOff(tx, item.id, { status: "takedown", clearSpot: true }) : [];
+        });
+        await deletePhotos(item.id, photos ?? []);
         return { ok: true, item, reviewStatus: decision.reviewStatus, published: false, categories };
       }
       const park = async (): Promise<Outcome<SubmitResult>> => {
@@ -544,7 +612,7 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
           publicItemId: item.public_slug ?? item.id,
           privateThumbPath: decision.thumbPath,
         });
-        const row = await onItemIf(item.id, stands, (tx, now) => writePublicRow(tx, now, image.path));
+        const row = await publishWithCopy(item.id, image.path, stands);
         if (!row) throw new Error("not approvable");
         return { ok: true, item, reviewStatus: "approved", published: true, categories };
       } catch {
@@ -557,7 +625,7 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
      * unrecorded; savers keep their rows. Ends sharing to a 景點 — a card made
      * public again is opted in again.
      */
-    async withdraw(userId: string, itemId: string): Promise<Outcome<{ publicPath: string | null }>> {
+    async withdraw(userId: string, itemId: string): Promise<Outcome> {
       const result = await sql.begin(async (tx) => {
         const [item] = await tx<AtlasItemRow[]>`
           SELECT * FROM user_atlas_items
@@ -566,19 +634,17 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         `;
         if (!item) return refuse("not_found");
         if (!canWithdraw(item.review_status)) return refuse("not_allowed");
-        const publicPath = await hidePublicRow(tx, itemId, { status: "withdrawn", clearImage: true, clearSpot: true });
+        const photos = await takeOff(tx, itemId, { status: "withdrawn", clearSpot: true });
         await tx`
           UPDATE user_atlas_items
           SET review_status = 'withdrawn', visibility = 'private', spot_shared = false, updated_at = now()
           WHERE id = ${itemId}::uuid
         `;
-        return { ok: true as const, publicPath };
+        return { ok: true as const, photos };
       });
-      if (result.ok && result.publicPath) {
-        // After the commit: an orphaned object is better than a still-public item.
-        await ports.removePublicObjects([result.publicPath]).catch(() => {});
-      }
-      return result;
+      if (!result.ok) return result;
+      await deletePhotos(itemId, result.photos);
+      return { ok: true };
     },
 
     /**
@@ -594,19 +660,22 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       if (action === "takedown") return (await takedownItem(itemId)) ? { ok: true } : refuse("not_found");
 
       if (action === "reject") {
-        return sql.begin(async (tx) => {
+        const photos = await sql.begin(async (tx) => {
           const [item] = await tx<{ id: string }[]>`
             UPDATE user_atlas_items
             SET review_status = 'rejected', visibility = 'private', spot_shared = false, updated_at = now()
             WHERE id = ${itemId}::uuid AND deleted_at IS NULL AND review_status <> 'takedown'
             RETURNING id
           `;
-          if (!item) return refuse("not_found");
+          if (!item) return null;
           // A rejected item must not stay on 物見 through a row approved earlier.
-          await hidePublicRow(tx, itemId, { status: "takedown", clearImage: false, clearSpot: true });
+          const paths = await takeOff(tx, itemId, { status: "takedown", clearSpot: true });
           await closeItemReports(tx, itemId);
-          return { ok: true as const };
+          return paths;
         });
+        if (!photos) return refuse("not_found");
+        await deletePhotos(itemId, photos);
+        return { ok: true };
       }
 
       const item = await itemWithThumb(itemId);
@@ -622,7 +691,7 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       if (pending.length > 0) {
         // Submitted on its own, it is public on its own, whatever its 合集 wait for.
         const ready = item.visibility === "public"
-          ? await onItemIf(item.id, stands, (tx, now) => writePublicRow(tx, now, image.path))
+          ? await publishWithCopy(item.id, image.path, stands)
           : await prepareForCollection(item.id, image.path, stands);
         if (!ready) return refuse("changed");
         const published: string[] = [];
@@ -633,7 +702,7 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         await closeItemReports(sql, item.id);
         return { ok: true, deferredToCollections: published };
       }
-      const publicItem = await onItemIf(item.id, stands, (tx, now) => writePublicRow(tx, now, image.path));
+      const publicItem = await publishWithCopy(item.id, image.path, stands);
       if (!publicItem) return refuse("changed");
       await closeItemReports(sql, item.id);
       return { ok: true, publicItem };
@@ -706,7 +775,8 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
         if (target === "item_spot" ? !item.spot_id : !(spec.offeredFor as readonly string[]).includes("item")) {
           return refuse("invalid_reason");
         }
-        return sql.begin(async (tx) => {
+        let photos: string[] = [];
+        const filed = await sql.begin(async (tx) => {
           const inserted = await tx<{ id: string }[]>`
             INSERT INTO atlas_reports (target_type, target_id, public_item_id, source_item_id, slug, reporter_user_id, reason, detail)
             VALUES (${target}, ${item.id}::uuid, ${item.id}::uuid, ${item.source_item_id}::uuid, ${item.public_slug},
@@ -734,13 +804,15 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
             RETURNING id
           `;
           if (pulled.length === 0) return { ok: true as const, already: false, escalated: false, ...base };
-          await hidePublicRow(tx, item.source_item_id, { status: "takedown", clearImage: false, clearSpot: false });
+          photos = await takeOff(tx, item.source_item_id, { status: "takedown", clearSpot: false });
           await recordEvent(tx, {
             itemId: item.source_item_id, phase: "report", verdict: "flagged", categories: [spec.value], scores: {},
             actor: spec.highRisk ? "report:high-risk" : "report:threshold",
           });
           return { ok: true as const, already: false, escalated: true, ...base };
         });
+        await deletePhotos(item.source_item_id, photos);
+        return filed;
       }
 
       if (subject.type === "collection") {

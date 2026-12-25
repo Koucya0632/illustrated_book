@@ -10,6 +10,7 @@ import { isCreditAccount } from "../lib/credits/legacy-guard";
 import { migrateAiOperationsSchema, AI_OPERATION_TABLES } from "../lib/ai-operations/schema";
 import { createAiOperations } from "../lib/ai-operations/service";
 import { createAiRunner } from "../lib/ai-operations/runner";
+import { createAiHandler } from "../lib/ai-operations/http";
 import { OperationError, type RecognitionInput } from "../lib/ai-operations/contracts";
 import { createFulfillments } from "../lib/ai-operations/fulfillment";
 import { createFulfillmentRunner } from "../lib/ai-operations/fulfillment-runner";
@@ -504,6 +505,35 @@ test("durable AI operations with real PostgreSQL", { skip: !databaseUrl }, async
       const lease = await other.fulfillments.claim(other.account, second.id);
       assert.equal(lease, null);
       assert.equal((await other.operations.read(other.account, second.id)).fulfillmentState, "superseded");
+    });
+
+    await t.test("a name of only dashes is refused, and the same run can still be confirmed with another", async () => {
+      const f = await fixture();
+      const op = await f.accept(), delivered = await f.finish(op.id), candidate = delivered.result.candidates[0];
+      const handler = createAiHandler({
+        currentUserId: async () => f.account.userId, enabled: () => true, operations: () => f.operations, reportError: () => {},
+        config: () => creditConfig({ AI_CREDITS_MODE: "live", AI_CREDITS_ENVIRONMENT: "sandbox" }),
+      });
+      const confirm = (lemma: string) => handler(new Request("https://tuji.test/api/ai/operations", {
+        method: "POST", body: JSON.stringify({ candidateId: candidate.id, lemma }),
+      }), "confirm", op.id);
+      for (const lemma of ["-", "—", " - - ", "〜"]) {
+        const refused = await confirm(lemma);
+        assert.equal(refused.status, 400, lemma);
+        assert.deepEqual(await refused.json(), { error: "invalid_ai_request" });
+      }
+      assert.equal((await sql`SELECT id FROM user_atlas_items WHERE image_id = ${f.imageId}`).length, 0);
+      assert.equal((await confirm("T-shirt")).status, 200);
+      const [saved] = await sql`SELECT lemma FROM user_atlas_items WHERE image_id = ${f.imageId}`;
+      assert.equal(saved.lemma, "T-shirt");
+      assert.equal((await f.wallet.readWallet(f.account)).available, 900);
+
+      // The name can also come from the run itself, when the client sends none.
+      const unnamed = await fixture(), second = await unnamed.accept(), value = delivery();
+      value.primary[0].label = "—";
+      const result = await unnamed.finish(second.id, value);
+      await assert.rejects(unnamed.operations.confirm(unnamed.account, second.id, result.result.candidates[0].id),
+        errorCode("invalid_ai_request"));
     });
 
     await t.test("ATLAS_ENRICH_MAX_ATTEMPTS is the one retry budget; 0 gives up before any model call", async () => {

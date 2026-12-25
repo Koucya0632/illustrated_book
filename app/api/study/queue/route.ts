@@ -427,18 +427,18 @@ export async function GET(req: Request) {
     const localizeMs = Math.round(performance.now() - tLocalize);
     // Attach to the final queue, including custom and saved community words.
     const tChoices = performance.now();
-    await attachChoices(localized);
+    const served = await attachChoices(localized);
     const choicesMs = Math.round(performance.now() - tChoices);
 
     // 聽句's payload. Only the public catalogue carries authored examples —
     // 自製圖鑑 and 物見 cards have none, which is why the listening question
     // needs a per-card fallback rather than a gate at the session's entrance.
     // One batched read for the slice actually being sent, after the limit.
-    const publicIds = localized
+    const publicIds = served
       .filter((row) => row.word.category !== "custom" && row.word.category !== "community")
       .map((row) => row.word.id);
     const examplesByWord = await fetchStudyExamples(publicIds, targetLanguage);
-    const withExamples = localized.map((row) => {
+    const withExamples = served.map((row) => {
       const variant = australianVariant(row.word.id, direction);
       const examples = variant
         ? variant.examples.map((example) => ({

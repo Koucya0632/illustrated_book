@@ -38,6 +38,15 @@ export const choiceKey = memo((label: string): string =>
   // Pd includes hyphens, but NOT the Japanese prolonged sound mark (ー).
   label.normalize("NFKC").toLowerCase().replace(/[\s\p{Pd}]/gu, ""));
 
+/** Every character choiceKey drops, so that SQL can ask the same question
+ * (lib/atlas-db.ts). A name made only of these conflicts with every word. */
+export const CHOICE_KEY_DROPPED =
+  "\t\n\v\f\r -\u00a0\u058a\u05be\u1400\u1680\u1806" +
+  "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a" +
+  "\u2010\u2011\u2012\u2013\u2014\u2015\u2028\u2029\u202f\u205f" +
+  "\u2e17\u2e1a\u2e3a\u2e3b\u2e40\u2e5d\u3000\u301c\u3030\u30a0" +
+  "\ufe31\ufe32\ufe58\ufe63\ufeff\uff0d\u{10d6e}\u{10ead}";
+
 const glosses = memo((gloss: string): ReadonlySet<string> =>
   new Set(gloss.normalize("NFKC").toLowerCase().split(/[/、,，;；]/u).map(s => s.trim()).filter(Boolean)));
 const tokens = memo((label: string): ReadonlySet<string> =>
@@ -142,6 +151,13 @@ export function prepareChoiceCandidates(
   return result;
 }
 
+/** No three words can stand fairly beside this answer. */
+export class InsufficientChoicesError extends Error {
+  constructor(target: ChoiceWord) {
+    super(`Insufficient fair study choices: ${target.wordId} (${target.language})`);
+  }
+}
+
 export function assembleStudyChoices(
   target: ChoiceWord,
   candidates: StudyChoiceCandidate[],
@@ -173,7 +189,7 @@ export function assembleStudyChoices(
   }
   if (old.size) draw(2, true);
   draw(3, false);
-  if (picked.length !== 3) throw new Error(`Insufficient fair study choices: ${target.wordId} (${target.language})`);
+  if (picked.length !== 3) throw new InsufficientChoicesError(target);
   const result = [target.label, ...picked.map(c => c.label)];
   for (let i = result.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cases from './fixtures/study-choice-cases.json';
-import { assembleStudyChoices, choiceHash, choiceKey, choiceRandom, choiceReserve, choicesConflict, matchLetterCase, prepareChoiceCandidates, hasReviewedChoicePool, validReviewedQueueResponse, StudyChoiceSession, type StudyChoiceCandidate } from '../lib/study-choices';
+import { assembleStudyChoices, CHOICE_KEY_DROPPED, choiceHash, choiceKey, choiceRandom, choiceReserve, choicesConflict, matchLetterCase, prepareChoiceCandidates, hasReviewedChoicePool, validReviewedQueueResponse, StudyChoiceSession, type StudyChoiceCandidate } from '../lib/study-choices';
 import { attachChoiceExclusions, buildChoiceCandidates, candidateWord, explainScore, type CandidateMeta } from '../lib/distractors';
 const word = (label: string, gloss = '', tier = 1, weight = 1): StudyChoiceCandidate => ({ wordId: label, label, gloss, language: 'en', tier, weight });
 const target = word('washbasin', '洗手台');
@@ -81,6 +81,17 @@ test('empty, partial, old-cache and custom targets use same-language reserves', 
       for (const label of choices.filter(s => s !== custom.label)) assert.ok(choiceReserve.some(w => w.label === label && w.language === language));
     }
   }
+});
+test('the list SQL uses is exactly the characters choiceKey drops', () => {
+  let dropped = '';
+  for (let code = 1; code <= 0x10ffff; code++) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const character = String.fromCodePoint(code);
+    if (choiceKey(character) === '') dropped += character;
+  }
+  assert.deepEqual([...CHOICE_KEY_DROPPED], [...dropped]);
+  for (const name of ['-', '—', '- -', '〜']) assert.equal(choiceKey(name), '');
+  assert.notEqual(choiceKey('ー'), '');
 });
 test('every bundled term is covered and comes from several categories', () => {
   for (const w of choiceReserve) assert.equal(assembleStudyChoices(w, [], 42).length, 4);

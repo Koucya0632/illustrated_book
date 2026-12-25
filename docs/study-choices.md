@@ -17,6 +17,10 @@ by weight without replacement. Retry draws two fresh distractors first, relaxing
 the tier when necessary, and then fills the last slot. Existing valid candidates
 may be reused if alternatives are exhausted. Four-choice scoring is unchanged.
 
+A user-made card (自製圖鑑, 物見) keeps the letter case it was saved with, so its
+distractors are recased to match on the server (`matchLetterCase`): "Kettle" is
+offered beside "Necktie", not "necktie". Catalogue questions are not recased.
+
 ## API and compatibility
 
 The queue still returns four `choices`. Optional `choiceCandidates` entries have

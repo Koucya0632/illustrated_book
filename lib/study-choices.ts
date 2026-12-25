@@ -73,6 +73,19 @@ export function choicesConflict(a: ChoiceWord, b: ChoiceWord): boolean {
 
 export const choiceReserve = data.reserve as ChoiceWord[];
 
+/** The label written the way the answer is. A card made from a photo keeps the
+ * name it was recognised or typed with ("Kettle"), while the catalogue is
+ * lowercase, so the answer could be picked by its capital letter alone. The
+ * distractors follow the answer, never the reverse: "Tokyo" must stay "Tokyo". */
+export function matchLetterCase(answer: string, label: string): string {
+  const letters = answer.replace(/[^\p{L}]/gu, "");
+  if (!/^\p{Lu}/u.test(letters)) return label;
+  if (letters.length > 1 && letters === letters.toUpperCase()) return label.toUpperCase();
+  const words = answer.trim().split(/\s+/u);
+  const everyWord = words.length > 1 && words.every(w => !/^\p{Ll}/u.test(w));
+  return label.replace(everyWord ? /(^|\s)\p{Ll}/gu : /^\p{Ll}/u, start => start.toUpperCase());
+}
+
 /** A small portable RNG; the same seed gives the same result on all clients. */
 export function choiceRandom(seed: number): () => number {
   let state = seed >>> 0;

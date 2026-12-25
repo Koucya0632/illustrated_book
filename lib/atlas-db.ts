@@ -1,8 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import type postgres from "postgres";
 import { untracked, type Track } from "./deadline";
 import { getSql } from "./db";
 import type { Rating, Status } from "./srs";
+import { CHOICE_KEY_DROPPED } from "./study-choices";
 import type { FuriganaSegment } from "./kana";
 import type {
   AtlasCardRow,
@@ -180,6 +182,14 @@ export async function createAtlasCardsForItem(
   return created;
 }
 
+/**
+ * `choiceKey(name) !== ""` in SQL. A name made only of dashes and spaces cannot
+ * be asked as a four-choice question, so every study read — the queues and the
+ * counts beside them — leaves its card out here, before any LIMIT.
+ */
+const hasNameToAsk = (sql: postgres.Sql, name: postgres.PendingQuery<postgres.Row[]>) =>
+  sql`translate(${name}, ${CHOICE_KEY_DROPPED}, '') <> ''`;
+
 export async function fetchAtlasDue(
   userId: string,
   limit = 20,
@@ -196,9 +206,8 @@ export async function fetchAtlasDue(
   excludeItemIds: readonly string[],
 ): Promise<AtlasDueCard[]> {
   const sql = requireSql();
-  const excluded = excludeItemIds.length
-    ? sql`AND NOT (i.id = ANY(${[...excludeItemIds]}::uuid[]))`
-    : sql``;
+  const excluded = sql`AND ${hasNameToAsk(sql, sql`i.lemma`)} ${
+    excludeItemIds.length ? sql`AND NOT (i.id = ANY(${[...excludeItemIds]}::uuid[]))` : sql``}`;
   const includeNew = mode === "new" || mode === "both";
   const includeReview = mode === "review" || mode === "both";
   const rows = await sql<Record<string, unknown>[]>`
@@ -367,9 +376,8 @@ export async function atlasStudyStats(
   byStatus: Array<{ status: Status; c: number }>;
 }> {
   const sql = requireSql();
-  const excluded = excludeItemIds.length
-    ? sql`AND NOT (i.id = ANY(${[...excludeItemIds]}::uuid[]))`
-    : sql``;
+  const excluded = sql`AND ${hasNameToAsk(sql, sql`i.lemma`)} ${
+    excludeItemIds.length ? sql`AND NOT (i.id = ANY(${[...excludeItemIds]}::uuid[]))` : sql``}`;
   // Counts are per ITEM, not per card. An item makes two cards (image_recall +
   // flashcard) but the study flow dedupes to one card per item, so card-level
   // counts double the numbers the queue actually serves. `seen`/studied keys off
@@ -1301,6 +1309,7 @@ export async function fetchSavedCommunityDue(
     WHERE sc.user_id = ${userId}::uuid
       -- A taken-down item must stop appearing in study immediately.
       AND p.review_status = 'approved'
+      AND ${hasNameToAsk(sql, sql`p.lemma`)}
       ${targetLanguage ? sql`AND p.target_language = ${targetLanguage}` : sql``}
       AND (
         -- New: dedupe to one card per item, same rule as fetchAtlasDue —
@@ -1390,6 +1399,7 @@ export async function savedCommunityStats(
     WHERE sc.user_id = ${userId}::uuid
       AND p.review_status = 'approved'
       AND p.target_language = ${targetLanguage}
+      AND ${hasNameToAsk(sql, sql`p.lemma`)}
   `;
   return { total: rows[0]?.total ?? 0, seen: rows[0]?.seen ?? 0 };
 }
@@ -2685,6 +2695,7 @@ export async function savedCommunityDueCount(userId: string, targetLanguage: Atl
     JOIN atlas_public_items p ON p.id = sc.public_item_id
     WHERE sc.user_id = ${userId}::uuid AND p.review_status = 'approved'
       AND p.target_language = ${targetLanguage}
+      AND ${hasNameToAsk(sql, sql`p.lemma`)}
       AND sc.status <> '新卡' AND sc.next_review_at <= now()
   `;
   return Number(rows[0]?.due ?? 0);
@@ -2699,6 +2710,7 @@ export async function savedCommunityNewCount(userId: string, targetLanguage: Atl
     JOIN atlas_public_items p ON p.id = sc.public_item_id
     WHERE sc.user_id = ${userId}::uuid AND p.review_status = 'approved'
       AND p.target_language = ${targetLanguage} AND sc.status = '新卡'
+      AND ${hasNameToAsk(sql, sql`p.lemma`)}
       AND NOT EXISTS (
         SELECT 1 FROM atlas_saved_cards sc2 WHERE sc2.user_id = sc.user_id
           AND sc2.public_item_id = sc.public_item_id AND sc2.status <> '新卡'

@@ -7,7 +7,7 @@ import { getSql } from "./db";
 import { CATALOGUE_REVALIDATE_SECONDS } from "./catalogue-cache";
 import { buildChoiceCandidates, candidateWord, type TargetMeta } from "./distractors";
 import { readChoiceCatalog } from "./study-choice-catalog";
-import { assembleStudyChoices, choicesConflict, choiceReserve, freshChoiceSeed, matchLetterCase, prepareChoiceCandidates, type ChoiceLanguage, type StudyChoiceCandidate } from "./study-choices";
+import { assembleStudyChoices, choicesConflict, choiceReserve, freshChoiceSeed, InsufficientChoicesError, matchLetterCase, prepareChoiceCandidates, type ChoiceLanguage, type StudyChoiceCandidate } from "./study-choices";
 import type { Rating, Status } from "./srs";
 import type { FuriganaSegment } from "./kana";
 import { hintDefinition } from "./study-hint";
@@ -124,6 +124,9 @@ const getChoiceCatalog = unstable_cache(async (languages: ChoiceLanguage[], _var
   return { pools: Object.fromEntries(catalog.pools), relations: catalog.relations };
 }, ["study-choice-catalog-v2"], { tags: ["words"], revalidate: CATALOGUE_REVALIDATE_SECONDS });
 
+/** The cards that can be asked, with their options. A card that cannot get
+ * three fair ones is left out: one card must not fail the whole queue, and
+ * released apps cannot show a question with fewer. */
 export async function attachChoices(due: DueCard[]): Promise<DueCard[]> {
   if (!due.length) return due;
   const languages = [...new Set(due.map(d => d.word.target_language))].sort();
@@ -131,6 +134,7 @@ export async function attachChoices(due: DueCard[]): Promise<DueCard[]> {
   // the whole catalogue per queue took ~10 s and timed out the apps.
   const { pools, relations } = await getChoiceCatalog(languages, australianVariantsCacheKey);
   const { generateMisspellings } = await import("./misspellings");
+  const served: DueCard[] = [];
   for (const d of due) {
     const language = d.word.target_language;
     const pool = pools[language] ?? [];
@@ -156,14 +160,21 @@ export async function attachChoices(due: DueCard[]): Promise<DueCard[]> {
     // Only a user-made card: the catalogue's own capitals ("ATM") are deliberate.
     d.choiceCandidates = self ? candidates
       : candidates.map(c => ({ ...c, label: matchLetterCase(answer.label, c.label) }));
-    d.choices = assembleStudyChoices(answer, d.choiceCandidates, freshChoiceSeed());
+    try {
+      d.choices = assembleStudyChoices(answer, d.choiceCandidates, freshChoiceSeed());
+    } catch (error) {
+      if (!(error instanceof InsufficientChoicesError)) throw error;
+      console.warn(`[study/queue] card left out. ${error.message}`);
+      continue;
+    }
     // The headword is what native clients grade; stale card backs must not
     // introduce a second spelling as an apparent wrong answer on the browser.
     d.card = { ...d.card, back: d.word.word };
     const misspells = generateMisspellings(d.card.back, 3);
     if (misspells.length) d.spellingChoices = shuffle([d.card.back, ...misspells]);
+    served.push(d);
   }
-  return due;
+  return served;
 }
 
 function requireSql() {

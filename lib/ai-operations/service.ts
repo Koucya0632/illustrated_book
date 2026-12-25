@@ -12,6 +12,7 @@ import {
 } from "./contracts";
 import { recordCaptureUsage } from "./usage";
 import { spotForCard } from "../travel/spot-tagging";
+import { choiceKey } from "../study-choices";
 
 type Row = Record<string, any>;
 export interface WorkLease { operation: Row; token: string; stagedResult: RecognitionDelivery | null }
@@ -344,6 +345,9 @@ export function createAiOperations(sql: postgres.Sql, clock: () => Date = () => 
         const names = confirmedNames({ candidate: { label: candidate.label, zh_hant: candidate.zh_hant, gloss: candidate.gloss },
           correction, glossLanguage, chineseFieldHidden });
         const lemma = names.lemma;
+        // Only dashes and spaces: study could never ask it. Checked on the name that is
+        // about to be stored, typed or from the run; the run stays open for another one.
+        if (!choiceKey(lemma)) throw new OperationError("invalid_ai_request");
         // A spot the card may not carry (unknown, or another language's) is dropped rather than
         // refused: the card is what the user paid for, the spot only a suggestion from their photo.
         const spot = spotId ? spotForCard(spotId, op.input.targetLanguage) : null;

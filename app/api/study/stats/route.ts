@@ -48,8 +48,8 @@ export async function GET(req: Request) {
     // `?learning=` wins over the stored setting — see /api/users/mastery.
     const direction = readLearningDirection(req, settings.learningDirection);
     const access = await getMembershipAccess(userId);
-    const scope = applyMembershipStudyScope(resolveDirectionThemeScope(categories, false, direction), access);
-    const reviewScope = applyMembershipStudyScope(resolveDirectionThemeScope(categories, true, direction), access);
+    const scope = applyMembershipStudyScope(resolveDirectionThemeScope(categories, false, direction), access, settings.studyCategories);
+    const reviewScope = applyMembershipStudyScope(resolveDirectionThemeScope(categories, true, direction), access, settings.studyCategories);
     const { publicCategories, wantsCustom, wantsCommunity, shouldFetchPublic, reviewWordIds } = scope;
     const tz = readTimezone(req);
     const [publicStats, customStats, communityStats, publicReview, customReview, communityDue, communityNew] = await Promise.all([

@@ -1,8 +1,8 @@
 // Pins the official-atlas study gate (tuji@1b8fac93:docs/MEMBERSHIP_ENGINEERING_CHECKLIST.md
 // §3). In v2 a signed-in non-member learns and reviews only the free themes
-// (fruits, bedroom and all of the 留學生 主題組合 — ADR-0020);
-// their 自製圖鑑 and saved 物見 cards stay out of the queue. Members and v1
-// are untouched.
+// (fruits, bedroom and all of the 留學生 主題組合 — ADR-0020), plus their own
+// 自製圖鑑 cards within the slot cap (2026-12-25); saved 物見 cards stay out of
+// the queue. Members and v1 are untouched.
 //
 // THE RED LINES:
 //   - "No filter" must never widen a non-member to the whole catalogue. An empty
@@ -52,7 +52,7 @@ test("v2 non-member with no filter gets exactly the whitelist, not everything", 
   const s = applyMembershipStudyScope(resolveQueueThemeScope([], false), free2);
   assert.deepEqual([...s.publicCategories].sort(), FREE);
   assert.equal(s.shouldFetchPublic, true);
-  assert.equal(s.wantsCustom, false);
+  assert.equal(s.wantsCustom, true);
   assert.equal(s.wantsCommunity, false);
 });
 
@@ -70,14 +70,14 @@ test("v2 non-member picking only locked themes fetches nothing public", () => {
 test("v2 non-member review is limited to the whitelist too — other progress is kept, not reviewed", () => {
   const s = applyMembershipStudyScope(resolveQueueThemeScope([], true), free2);
   assert.deepEqual([...s.publicCategories].sort(), FREE);
-  assert.equal(s.wantsCustom, false);
+  assert.equal(s.wantsCustom, true);
   assert.equal(s.wantsCommunity, false);
 });
 
 test("answer re-check: same rule, per card", () => {
   assert.equal(canStudyCard(free2, { source: "public", category: "fruits" }), true);
   assert.equal(canStudyCard(free2, { source: "public", category: "kitchen" }), false);
-  assert.equal(canStudyCard(free2, { source: "custom" }), false);
+  assert.equal(canStudyCard(free2, { source: "custom" }), true);
   assert.equal(canStudyCard(free2, { source: "community" }), false);
   assert.equal(canStudyCard(life2, { source: "public", category: "kitchen" }), true);
   assert.equal(canStudyCard(free1, { source: "custom" }), true);
@@ -103,9 +103,9 @@ test("the answer route checks every source, and refuses with 200 — never a 4xx
 import { studyableCategories } from "../lib/study-membership";
 
 test("clients are told the whitelist only when the gate applies; null means everything", () => {
-  assert.deepEqual([...(studyableCategories(free2) ?? [])].sort(), FREE);
-  assert.equal(studyableCategories(free1), null);
-  assert.equal(studyableCategories(life2), null);
+  assert.deepEqual([...(studyableCategories(free2, []) ?? [])].sort(), [...FREE, "custom"].sort());
+  assert.equal(studyableCategories(free1, []), null);
+  assert.equal(studyableCategories(life2, []), null);
 });
 
 test("the entitlement snapshot carries it, from the same rule as the gate", () => {
@@ -124,7 +124,7 @@ test("regional-only selections do not widen new learning; review remains global"
  const custom=resolveDirectionThemeScope(["australia-housing","custom"],false,"zh-ja");
  assert.equal(custom.wantsCustom,true); assert.equal(custom.shouldFetchPublic,false);
  assert.equal(applyMembershipStudyScope(community,free2).wantsCommunity,false);
- assert.equal(applyMembershipStudyScope(custom,free2).wantsCustom,false);
+ assert.equal(applyMembershipStudyScope(custom,free2).wantsCustom,true);
 });
 
 
@@ -132,4 +132,50 @@ test("free members may study the Australian rental topic once it is visible", ()
  const scope=applyMembershipStudyScope(resolveDirectionThemeScope(["australia-housing"],false,"zh-en"),free2);
  assert.equal(scope.shouldFetchPublic,true);assert.deepEqual(scope.publicCategories,["australia-housing"]);
  assert.equal(canStudyCard(free2,{source:"public",category:"australia-housing",wordId:"rental-bond"}),true);
+});
+
+// ---- 自製圖鑑 for non-members (2026-12-25) ----
+// Released apps narrow the saved pick to studyableCategories and fall back to
+// every free theme only when nothing is left (StudyCategoryDefaults.effective on
+// iOS, StudyThemes.effective on Android). Naming "custom" to an account whose
+// other picks are all locked would leave it with 自製圖鑑 alone.
+const narrowed = (saved: string[]) => {
+  const allowed = studyableCategories(free2, saved) ?? [];
+  const kept = saved.filter((c) => allowed.includes(c));
+  return kept.length > 0 ? kept : [...allowed];
+};
+
+test("自製圖鑑 is offered beside a free theme, alone, or with no pick", () => {
+  assert.deepEqual(narrowed(["campus", "custom", "community"]), ["campus", "custom"]);
+  assert.deepEqual(narrowed(["restaurant", "convenience-store", "custom"]), ["convenience-store", "custom"]);
+  assert.deepEqual(narrowed(["custom", "community"]), ["custom"]);
+  assert.ok(narrowed([]).includes("custom"));
+});
+
+test("a pick of locked themes plus 自製圖鑑 keeps the free-theme fallback and still teaches the cards", () => {
+  const saved = ["kitchen", "bathroom", "living-room", "custom", "community"];
+  assert.deepEqual([...narrowed(saved)].sort(), FREE);
+  const sent = resolveQueueThemeScope(narrowed(saved), false);
+  assert.equal(sent.wantsCustom, false);
+  const s = applyMembershipStudyScope(sent, free2, saved);
+  assert.equal(s.wantsCustom, true);
+  assert.deepEqual([...s.publicCategories].sort(), FREE);
+});
+
+test("自製圖鑑 is not added for someone who unticked it, for members, or outside the region", () => {
+  const sent = resolveQueueThemeScope(["fruits"], false);
+  assert.equal(applyMembershipStudyScope(sent, free2, ["fruits"]).wantsCustom, false);
+  assert.equal(applyMembershipStudyScope(sent, free2, ["kitchen"]).wantsCustom, false);
+  assert.equal(applyMembershipStudyScope(sent, free2, ["fruits", "custom"]).wantsCustom, false);
+  assert.equal(applyMembershipStudyScope(sent, life2, ["kitchen", "custom"]).wantsCustom, false);
+  const filtered = resolveDirectionThemeScope(["australia-housing"], false, "zh-ja");
+  assert.equal(applyMembershipStudyScope(filtered, free2, ["kitchen", "custom"]).wantsCustom, false);
+});
+
+test("both study routes pass the saved pick, and cards over the slot cap stay out", () => {
+  for (const p of ["queue", "stats"]) {
+    assert.match(route(p), /access,\s*settings\.studyCategories\)/);
+    assert.match(route(p), /getLockedAtlasItemIds\(userId\)/);
+  }
+  assert.match(route("answer"), /gated: "item_locked"/);
 });

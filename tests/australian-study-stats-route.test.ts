@@ -28,6 +28,6 @@ test("stats preserve global review without widening regional-only new learning",
 });
 test("stats apply membership and count opted-in community separately",async()=>{
  const x=route("free"),response=await x.GET(new Request("https://test.invalid/api/study/stats?category=australia-housing,community&learning=zh-ja"));
- const body=await response.json();assert.equal(body.stats.new,0);assert.equal(body.stats.due,2);assert(!x.calls.includes("custom")&&!x.calls.includes("community-due")&&!x.calls.includes("community-stats"));
+ const body=await response.json();assert.equal(body.stats.new,0);assert.equal(body.stats.due,5);assert(x.calls.includes("custom")&&!x.calls.includes("community-due")&&!x.calls.includes("community-stats"));
  const y=route("pro"),result=await y.GET(new Request("https://test.invalid/api/study/stats?category=australia-housing,community&learning=zh-ja"));const payload=await result.json();assert.deepEqual(payload.communityStats,{total:4,seen:2});assert.equal(payload.stats.due,9);assert.equal(payload.stats.new,2);assert.equal(payload.stats.total,4);assert.equal(payload.stats.seen,2);
 });

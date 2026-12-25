@@ -447,8 +447,24 @@ async function readMembership(userId: string, pro: EffectiveEntitlement): Promis
   }
 }
 
+/** The stored 學習主題, or null when they cannot be read. [] means none saved. */
+async function savedStudyCategories(userId: string): Promise<string[] | null> {
+  const sql = getSql();
+  if (!sql) return null;
+  try {
+    const [row] = await sql<{ study_categories: string | null }[]>`
+      SELECT study_categories FROM user_settings WHERE user_id = ${userId}::uuid LIMIT 1`;
+    return (row?.study_categories ?? "").split(",").filter(Boolean);
+  } catch (err) {
+    console.warn("[entitlement] saved themes lookup failed", err);
+    return null;
+  }
+}
+
 export async function getAtlasEntitlement(userId: string): Promise<AtlasEntitlementSnapshot> {
-  const [row, usage] = await Promise.all([getEntitlementRow(userId), getAtlasUsage(userId)]);
+  const [row, usage, savedCategories] = await Promise.all([
+    getEntitlementRow(userId), getAtlasUsage(userId), savedStudyCategories(userId),
+  ]);
   const billingMode = await usesCreditBilling(userId) ? "credits" : "legacy";
   const membership = membershipForBilling(await readMembership(userId, row), billingMode);
   const limits = limitsForBilling(membershipTierOf(row, billingMode), membershipPolicy(), billingMode, freeSlots(userId));
@@ -466,7 +482,7 @@ export async function getAtlasEntitlement(userId: string): Promise<AtlasEntitlem
     membership: {
       ...membership,
       policy: membershipPolicy(),
-      studyableCategories: studyableCategories({ tier: membership.tier, policy: membershipPolicy() }),
+      studyableCategories: studyableCategories({ tier: membership.tier, policy: membershipPolicy() }, savedCategories),
     },
   };
 }

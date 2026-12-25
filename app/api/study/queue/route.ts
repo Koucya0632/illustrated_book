@@ -291,7 +291,8 @@ export async function GET(req: Request) {
             shouldFetchPublic: true,
             reviewWordIds: undefined,
           }
-        : applyMembershipStudyScope(resolveDirectionThemeScope(categories, reviewOnly, direction), access);
+        : applyMembershipStudyScope(
+            resolveDirectionThemeScope(categories, reviewOnly, direction), access, settings.studyCategories);
     const directionDeck = studyDeckFor(direction);
     const targetLanguage = targetLanguageFor(direction);
     // Learning direction is authoritative. Legacy client deck filters must

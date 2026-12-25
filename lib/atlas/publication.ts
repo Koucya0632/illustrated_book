@@ -22,7 +22,9 @@
 //   - A human's approval is for the words their page showed (`wordsShown`). A
 //     card in review can still be renamed, so it is refused when they differ.
 //   - A 合集's `content_review_approved_at` says its title and 簡介, as they are,
-//     were cleared by the gate or a human. An edit the gate stops clears it.
+//     were cleared by the gate or a human. An edit the gate stops takes it away,
+//     and so do reports: one they pulled back waits for a decision on the 合集
+//     itself, not on one of its cards.
 //   - Reports count toward a takedown only while open; a human's decision
 //     closes them, so a re-approved item starts from zero.
 //   - A card's 景點 reaches the public row only while its owner shares it there
@@ -618,7 +620,11 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       });
       const pending = await pendingCollectionIdsForItem(item.id);
       if (pending.length > 0) {
-        if (!(await prepareForCollection(item.id, image.path, stands))) return refuse("changed");
+        // Submitted on its own, it is public on its own, whatever its 合集 wait for.
+        const ready = item.visibility === "public"
+          ? await onItemIf(item.id, stands, (tx, now) => writePublicRow(tx, now, image.path))
+          : await prepareForCollection(item.id, image.path, stands);
+        if (!ready) return refuse("changed");
         const published: string[] = [];
         for (const id of pending) {
           const row = await publishCollection(id);
@@ -763,7 +769,8 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
           }
           if (!escalate) return { ok: true as const, already: false, escalated: false, ...base };
           const pulled = await tx<{ id: string }[]>`
-            UPDATE atlas_collections SET review_status = 'pending_review', updated_at = now()
+            UPDATE atlas_collections
+            SET review_status = 'pending_review', content_review_approved_at = NULL, updated_at = now()
             WHERE id = ${collection.id}::uuid AND review_status = 'approved'
             RETURNING id
           `;

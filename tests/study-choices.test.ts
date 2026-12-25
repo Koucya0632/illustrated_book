@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import cases from './fixtures/study-choice-cases.json';
-import { assembleStudyChoices, choiceHash, choiceKey, choiceRandom, choiceReserve, choicesConflict, prepareChoiceCandidates, hasReviewedChoicePool, validReviewedQueueResponse, StudyChoiceSession, type StudyChoiceCandidate } from '../lib/study-choices';
+import { assembleStudyChoices, choiceHash, choiceKey, choiceRandom, choiceReserve, choicesConflict, matchLetterCase, prepareChoiceCandidates, hasReviewedChoicePool, validReviewedQueueResponse, StudyChoiceSession, type StudyChoiceCandidate } from '../lib/study-choices';
 import { attachChoiceExclusions, buildChoiceCandidates, candidateWord, explainScore, type CandidateMeta } from '../lib/distractors';
 const word = (label: string, gloss = '', tier = 1, weight = 1): StudyChoiceCandidate => ({ wordId: label, label, gloss, language: 'en', tier, weight });
 const target = word('washbasin', '洗手台');
@@ -129,4 +129,27 @@ test('read-only audit is transaction-scoped and cannot alter pooled session defa
   assert.equal(await auditPublishedChoiceCoverage(sql), 1);
   assert.equal(mode, 'read only');
   assert.ok(queries.length > 0 && queries.every(q => q.trimStart().startsWith('SELECT')));
+});
+test('distractors take on the letter case of a user-made answer', () => {
+  const cased = (answer: string, label: string) => matchLetterCase(answer, label);
+  // The reported question: "Kettle" stood out beside "necktie" and "sea turtle".
+  assert.equal(cased('Kettle', 'necktie'), 'Necktie');
+  assert.equal(cased('Kettle', 'sea turtle'), 'Sea turtle');
+  assert.equal(cased('Frying pan', 'sea turtle'), 'Sea turtle');
+  assert.equal(cased('Frying Pan', 'sea turtle'), 'Sea Turtle');
+  assert.equal(cased('Frying Pan', "farmer's market"), "Farmer's Market");
+  assert.equal(cased('KETTLE', 'necktie'), 'NECKTIE');
+  // Nothing to follow: lowercase, no letters, or a script without case.
+  assert.equal(cased('kettle', 'necktie'), 'necktie');
+  assert.equal(cased('kettle', 'T-shirt'), 'T-shirt');
+  assert.equal(cased('やかん', '急須'), '急須');
+  assert.equal(cased('7', 'necktie'), 'necktie');
+  // A distractor's own capitals are never taken away.
+  assert.equal(cased('Kettle', 'ATM'), 'ATM');
+});
+test('recasing distractors leaves the answer and the pool rules alone', () => {
+  const answer = word('Kettle', '壺');
+  const pool = prepareChoiceCandidates(answer, ['necktie', 'sea turtle', 'market stall', 'kettle'].map(s => word(s)))
+    .map(c => ({ ...c, label: matchLetterCase(answer.label, c.label) }));
+  assert.deepEqual(new Set(assembleStudyChoices(answer, pool, 42)), new Set(['Kettle', 'Necktie', 'Sea turtle', 'Market stall']));
 });

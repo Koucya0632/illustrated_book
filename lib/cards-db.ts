@@ -7,7 +7,7 @@ import { getSql } from "./db";
 import { CATALOGUE_REVALIDATE_SECONDS } from "./catalogue-cache";
 import { buildChoiceCandidates, candidateWord, type TargetMeta } from "./distractors";
 import { readChoiceCatalog } from "./study-choice-catalog";
-import { assembleStudyChoices, choicesConflict, choiceReserve, freshChoiceSeed, prepareChoiceCandidates, type ChoiceLanguage, type StudyChoiceCandidate } from "./study-choices";
+import { assembleStudyChoices, choicesConflict, choiceReserve, freshChoiceSeed, matchLetterCase, prepareChoiceCandidates, type ChoiceLanguage, type StudyChoiceCandidate } from "./study-choices";
 import type { Rating, Status } from "./srs";
 import type { FuriganaSegment } from "./kana";
 import { hintDefinition } from "./study-hint";
@@ -152,7 +152,10 @@ export async function attachChoices(due: DueCard[]): Promise<DueCard[]> {
       const live = pool.find(c => c.wordId === w.wordId && c.language === w.language);
       return { ...w, gloss: [w.gloss, live?.gloss].filter(Boolean).join(" / "), exclusions: [...(w.exclusions ?? []), ...(live?.exclusions ?? [])], tier: 4, weight: 1 };
     });
-    d.choiceCandidates = prepareChoiceCandidates(answer, [...buildChoiceCandidates(target, pool, relations), ...reserve]);
+    const candidates = prepareChoiceCandidates(answer, [...buildChoiceCandidates(target, pool, relations), ...reserve]);
+    // Only a user-made card: the catalogue's own capitals ("ATM") are deliberate.
+    d.choiceCandidates = self ? candidates
+      : candidates.map(c => ({ ...c, label: matchLetterCase(answer.label, c.label) }));
     d.choices = assembleStudyChoices(answer, d.choiceCandidates, freshChoiceSeed());
     // The headword is what native clients grade; stale card backs must not
     // introduce a second spelling as an apparent wrong answer on the browser.

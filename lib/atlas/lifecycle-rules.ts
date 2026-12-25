@@ -33,6 +33,11 @@ export function isFinal(status: Status): boolean {
   return status === "takedown";
 }
 
+/** Where a card's photo sits in the public bucket, for the name it is published under (its slug, or its id). */
+export function shareImagePath(publicItemId: string): string {
+  return `${publicItemId}/thumb.webp`;
+}
+
 /** The words on a card: every name its author can type (the capture confirm), and its note. */
 export interface CardWords {
   lemma: string;

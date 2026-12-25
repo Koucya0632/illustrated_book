@@ -7,6 +7,9 @@
 //   - Rejecting an item that is already live takes it off 物見.
 //   - Reports count toward a takedown only while open; a decision closes them.
 //     「不是在這裡拍的」 never counts, and upholding it leaves the card public.
+//   - A card withdrawn, rejected, taken down or pulled back by reports leaves no
+//     photo in the public bucket, whichever name it was copied under and even
+//     when it was decided while the copy was being made.
 //   - Withdrawing and a takedown end sharing to a 景點; a takedown is final.
 //   - A re-confirm takes a live card off 物見 until its author submits it
 //     again; it never moves a card out of review or out of a takedown.
@@ -81,7 +84,9 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
     /** What happens to the card while the gate reads it, or while its public image is copied. */
     let meanwhile: { screening?: () => Promise<unknown>; copying?: () => Promise<unknown> } = {};
     const published: string[] = [];
-    const removed: string[] = [];
+    /** The public bucket: what anyone holding the address can open. */
+    const bucket = new Set<string>();
+    let removalFails = false;
     const ports: PublicationPorts = {
       screen: async () => {
         await meanwhile.screening?.();
@@ -90,10 +95,12 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       publishShareImage: async ({ publicItemId }) => {
         published.push(publicItemId);
         await meanwhile.copying?.();
+        bucket.add(`${publicItemId}/thumb.webp`);
         return { path: `${publicItemId}/thumb.webp` };
       },
       removePublicObjects: async (paths) => {
-        removed.push(...paths);
+        if (removalFails) throw new Error("storage is down");
+        for (const path of paths) bucket.delete(path);
       },
       escalateAt: 3,
     };
@@ -123,6 +130,16 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       const submitted = await pub.submit(owner, id);
       assert.ok(submitted.ok && submitted.published);
       return id;
+    }
+    /** The card's photos anyone can open right now, by either name they are stored under. */
+    const photos = async (id: string) => {
+      const slug = (await item(id)).public_slug;
+      return [...bucket].filter((path) => [id, slug].includes(path.split("/")[0]));
+    };
+    /** What 合集 publication does for a member: copy its photo, then prepare the card. */
+    async function prepare(id: string): Promise<boolean> {
+      const { path } = await ports.publishShareImage({ publicItemId: id, privateThumbPath: "thumbs/x.webp" });
+      return pub.prepareForCollection(id, path);
     }
     const report = (slug: string, reporter: string, reason = "spam") =>
       pub.fileReport({ subject: { type: "item", slug }, reporterUserId: reporter, reason, detail: null });
@@ -201,7 +218,7 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
 
       const withdrawn = await pub.withdraw(owner, id);
       assert.ok(withdrawn.ok);
-      assert.ok(removed.includes(withdrawn.publicPath!));
+      assert.deepEqual(await photos(id), []);
       const row = await publicRow(id);
       assert.equal(row.review_status, "withdrawn");
       assert.equal(row.spot_id, null);
@@ -215,6 +232,122 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       assert.ok((await pub.moderate(id, "takedown")).ok);
       assert.deepEqual(await pub.submit(owner, id), { ok: false, reason: "not_allowed" });
       assert.deepEqual(await pub.withdraw(owner, id), { ok: false, reason: "not_allowed" });
+    });
+
+    await t.test("a card that leaves 物見 takes its public photo with it", async () => {
+      const owner = await user();
+      const leaves: Record<string, (id: string) => Promise<{ ok: boolean }>> = {
+        withdraw: (id) => pub.withdraw(owner, id),
+        reject: (id) => pub.moderate(id, "reject"),
+        takedown: (id) => pub.moderate(id, "takedown"),
+        "a high-risk report": async (id) => report(await slugOf(id), await user(), "inappropriate"),
+        "an upheld report": async (id) => {
+          await report(await slugOf(id), await user());
+          const [filed] = await sql<{ id: string }[]>`SELECT id::text FROM atlas_reports WHERE source_item_id = ${id}`;
+          return pub.resolveReport(filed.id, "takedown");
+        },
+      };
+      for (const [how, leave] of Object.entries(leaves)) {
+        const id = await live(owner);
+        assert.equal((await photos(id)).length, 1, `${how}: public while the card is`);
+        assert.ok((await leave(id)).ok, how);
+        assert.deepEqual(await photos(id), [], how);
+        assert.equal((await publicRow(id)).image_public_path, null, how);
+        assert.equal((await item(id)).share_image_path, null, `${how}: nothing left to publish without a new copy`);
+      }
+    });
+
+    await t.test("a card approved again after leaving 物見 has its photo back", async () => {
+      const owner = await user();
+      const reported = await live(owner), rejected = await live(owner);
+      await report(await slugOf(reported), await user(), "inappropriate");
+      assert.ok((await pub.moderate(reported, "approve", await shown(reported))).ok);
+      assert.ok((await pub.moderate(rejected, "reject")).ok);
+      assert.ok((await pub.submit(owner, rejected)).ok);
+      for (const id of [reported, rejected]) {
+        assert.deepEqual(await photos(id), [(await publicRow(id)).image_public_path]);
+      }
+    });
+
+    await t.test("a photo made ready for a 合集 goes when its card is rejected or taken down", async () => {
+      const owner = await user();
+      for (const action of ["reject", "takedown"] as const) {
+        const id = await card(owner);
+        assert.ok((await pub.submit(owner, id, { deferPublication: true })).ok);
+        assert.equal(await prepare(id), true);
+        assert.equal((await photos(id)).length, 1);
+        assert.ok((await pub.moderate(id, action)).ok);
+        assert.deepEqual(await photos(id), [], action);
+        assert.equal((await item(id)).share_image_path, null, action);
+      }
+      // Renamed in between, so the second copy is made under the other name: both go.
+      const alone = (id: string) => pub.submit(owner, id);
+      const forCollection = async (id: string) => {
+        assert.ok((await pub.submit(owner, id, { deferPublication: true })).ok);
+        assert.equal(await prepare(id), true);
+      };
+      for (const [first, second] of [[alone, forCollection], [forCollection, alone]]) {
+        const id = await card(owner);
+        await first(id);
+        await reconfirm(owner, id, { lemma: "改名" });
+        await second(id);
+        assert.equal((await photos(id)).length, 2);
+        assert.ok((await pub.moderate(id, "takedown")).ok);
+        assert.deepEqual(await photos(id), []);
+      }
+    });
+
+    await t.test("the gate turning a renamed card down takes the photo its old name had", async () => {
+      const owner = await user();
+      const id = await live(owner);
+      await reconfirm(owner, id, { lemma: "改名" });
+      assert.equal((await photos(id)).length, 1, "a rename keeps the approved photo");
+      screen = { ...approved("thumbs/x.webp"), reviewStatus: "rejected", verdict: "rejected" };
+      const out = await pub.submit(owner, id);
+      screen = approved("thumbs/x.webp");
+      assert.ok(out.ok && out.reviewStatus === "rejected");
+      assert.equal((await item(id)).review_status, "rejected");
+      assert.deepEqual(await photos(id), []);
+    });
+
+    await t.test("a photo copied for a card that is turned down meanwhile does not stay public", async () => {
+      const owner = await user();
+      for (const when of ["screening", "copying"] as const) {
+        for (const action of ["reject", "takedown"] as const) {
+          const id = await card(owner);
+          meanwhile = { [when]: () => pub.moderate(id, action) };
+          const out = await pub.submit(owner, id);
+          meanwhile = {};
+          assert.ok(out.ok && !out.published);
+          assert.deepEqual(await photos(id), [], `${action} while ${when}`);
+        }
+      }
+      const forCollection = await card(owner);
+      assert.ok((await pub.submit(owner, forCollection, { deferPublication: true })).ok);
+      meanwhile = { copying: () => pub.moderate(forCollection, "reject") };
+      assert.equal(await prepare(forCollection), false);
+      meanwhile = {};
+      assert.deepEqual(await photos(forCollection), [], "for a 合集");
+
+      // Approved by a human while the gate reads it: that copy is the one in use.
+      const approvedMeanwhile = await card(owner);
+      meanwhile = { screening: async () => pub.moderate(approvedMeanwhile, "approve", await shown(approvedMeanwhile)) };
+      await pub.submit(owner, approvedMeanwhile);
+      meanwhile = {};
+      assert.deepEqual(await photos(approvedMeanwhile), [(await publicRow(approvedMeanwhile)).image_public_path]);
+    });
+
+    await t.test("a takedown stands even when its photo cannot be deleted, and says so in the log", async (tt) => {
+      const owner = await user();
+      const id = await live(owner);
+      const logged = tt.mock.method(console, "error", () => {});
+      removalFails = true;
+      const out = await pub.moderate(id, "takedown");
+      removalFails = false;
+      assert.ok(out.ok);
+      assert.equal((await publicRow(id)).review_status, "takedown");
+      assert.equal(logged.mock.callCount(), 1);
+      assert.match(JSON.stringify(logged.mock.calls[0].arguments), new RegExp(id));
     });
 
     await t.test("sharing to a 景點 follows its rules", async () => {

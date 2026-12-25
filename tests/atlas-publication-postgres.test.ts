@@ -706,6 +706,42 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       assert.deepEqual(await pub.withdrawCollection(collectionId, owner), { ok: false, reason: "not_allowed" });
     });
 
+    await t.test("a 合集 reports pulled back waits for a decision on it, not on one of its cards", async () => {
+      const owner = await user();
+      const { id, cardId } = await liveCollection(owner);
+      const slug = (await collection(id)).slug;
+      const pulled = await pub.fileReport({ subject: { type: "collection", slug }, reporterUserId: await user(), reason: "copyright", detail: null });
+      assert.ok(pulled.ok && pulled.escalated);
+
+      // Its card was on 物見 in its own right. Pulled back too, then approved: the
+      // card is up again, the 合集 is not.
+      const risky = await report(await slugOf(cardId), await user(), "inappropriate");
+      assert.ok(risky.ok && risky.escalated);
+      assert.ok((await pub.moderate(cardId, "approve", await shown(cardId))).ok);
+      assert.equal((await collection(id)).review_status, "pending_review", "the card's approval says nothing about the 合集");
+      assert.deepEqual([(await publicRow(cardId)).review_status, (await item(cardId)).visibility], ["approved", "public"]);
+
+      // Nor does its author saving clean words bring it back.
+      assert.ok((await edit(owner, id, { title: "上野公園" })).ok);
+      assert.equal(await pub.publishCollection(id), null);
+      assert.equal((await collection(id)).review_status, "pending_review");
+
+      const decided = await pub.moderateCollection(id, "approve", await collectionShown(id));
+      assert.ok(decided.ok && decided.collection?.review_status === "approved");
+    });
+
+    await t.test("a card its author submitted only with a 合集 waits for it, whoever holds the 合集", async () => {
+      const owner = await user();
+      const { id, cardId } = await draftCollection(owner, "pending_review");
+      await edit(owner, id, { title: "看 www.example.com" });
+      assert.ok((await pub.submitCollection(id)).ok);
+      assert.deepEqual(await pub.moderate(cardId, "approve", await shown(cardId)), { ok: true, deferredToCollections: [] });
+      assert.equal(await publicRow(cardId), undefined, "not public on its own");
+      const decided = await pub.moderateCollection(id, "approve", await collectionShown(id));
+      assert.ok(decided.ok && decided.collection?.review_status === "approved");
+      assert.equal((await publicRow(cardId)).review_status, "approved");
+    });
+
     await t.test("a 合集 cover never shows a photo that is no longer on 物見", async () => {
       const owner = await user();
       const [a, b, c] = [await card(owner), await card(owner), await card(owner)];

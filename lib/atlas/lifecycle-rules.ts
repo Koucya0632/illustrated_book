@@ -38,6 +38,28 @@ export function shareImagePath(publicItemId: string): string {
   return `${publicItemId}/thumb.webp`;
 }
 
+export interface PublicPhotoNames {
+  id: string;
+  public_slug: string | null;
+  share_image_path: string | null;
+  image_public_path: string | null;
+}
+
+/**
+ * Every path a card's photo can have in the public bucket: what its rows name,
+ * and both names a copy is made under. A rename, or a copy for a 合集 after one
+ * of its own, leaves an object no row names any more.
+ */
+export function publicPhotoPaths(card: PublicPhotoNames): string[] {
+  const paths = [
+    card.image_public_path,
+    card.share_image_path,
+    card.public_slug && shareImagePath(card.public_slug),
+    shareImagePath(card.id),
+  ];
+  return [...new Set(paths.filter((path): path is string => Boolean(path)))];
+}
+
 /** The words on a card: every name its author can type (the capture confirm), and its note. */
 export interface CardWords {
   lemma: string;

@@ -5,6 +5,7 @@ import {
   CollectionAvatarError,
   type CollectionAvatarImage,
 } from "@/lib/atlas/collection-avatar-core";
+import { retryAfter } from "@/lib/avatar-upload-limit";
 import { getCurrentUserId } from "@/lib/current-user";
 
 export const runtime = "nodejs";
@@ -48,7 +49,7 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
     if (error instanceof CollectionAvatarError) {
       return NextResponse.json(
         { error: error.code, message: error.message },
-        { status: error.status, headers: { "Cache-Control": "private, no-store" } },
+        { status: error.status, headers: { "Cache-Control": "private, no-store", ...retryAfter(error) } },
       );
     }
     console.error("[atlas/collections/avatar] replace failed", error);

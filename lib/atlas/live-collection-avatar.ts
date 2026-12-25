@@ -6,6 +6,7 @@ import {
   removeCollectionAvatar,
   uploadCollectionAvatar,
 } from "@/lib/atlas/storage";
+import { limitAvatarUpload } from "@/lib/avatar-upload-limit";
 import { createCollectionAvatarModule } from "./collection-avatar-core";
 import { processCollectionAvatarImage } from "./collection-avatar-image";
 
@@ -17,6 +18,9 @@ export const collectionAvatar = createCollectionAvatarModule({
       avatarPath: owned.collection.avatar_private_path,
       avatarColor: owned.collection.avatar_color,
     };
+  },
+  limitUpload(userId) {
+    return limitAvatarUpload(userId);
   },
   async processImage(bytes) {
     return processCollectionAvatarImage(bytes);

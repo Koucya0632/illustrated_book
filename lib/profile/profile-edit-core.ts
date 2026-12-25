@@ -4,6 +4,7 @@ import {
   type AuthorIdentity,
   type AuthorIdentitySource,
 } from "@/lib/public-author";
+import type { RateResult } from "@/lib/ratelimit";
 
 export const PROFILE_NICKNAME_MAX = 20;
 export const PROFILE_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
@@ -31,6 +32,8 @@ export interface ProfileEditCommand {
 
 export interface ProfileEditDependencies {
   moderateText(value: string): { category: string }[];
+  /** Counts a photo about to be checked; the refusal when the person is over their limit. */
+  limitUpload(userId: string): Promise<RateResult | null>;
   processImage(bytes: Uint8Array): Promise<Uint8Array>;
   moderateImage(bytes: Uint8Array): Promise<"accepted" | "rejected" | "unavailable">;
   uploadImage(userId: string, bytes: Uint8Array): Promise<string>;
@@ -49,6 +52,7 @@ export class ProfileEditError extends Error {
     readonly code: string,
     message: string,
     readonly status: number = 400,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ProfileEditError";
@@ -118,6 +122,18 @@ export function createProfileEditModule(dependencies: ProfileEditDependencies) {
 
       let avatar: string | undefined = command.avatar === "face" ? "face" : undefined;
       if (command.image) {
+        const refused = await dependencies.limitUpload(userId);
+        if (refused?.available) {
+          throw new ProfileEditError(
+            "rate_limited",
+            "更換頭像的次數太多，請稍後再試。",
+            429,
+            refused.retryAfterSeconds,
+          );
+        }
+        if (refused) {
+          throw new ProfileEditError("moderation_unavailable", "目前無法檢查照片，請稍後再試。", 503);
+        }
         const processed = await dependencies.processImage(command.image.bytes);
         const verdict = await dependencies.moderateImage(processed);
         if (verdict === "unavailable") {

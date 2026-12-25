@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { retryAfter } from "@/lib/avatar-upload-limit";
 import { getCurrentUserId } from "@/lib/current-user";
 import { profileEdit } from "@/lib/profile/live-profile-edit";
 import { ProfileEditError, type ProfileEditCommand } from "@/lib/profile/profile-edit-core";
@@ -38,7 +39,7 @@ export async function POST(req: Request) {
     if (error instanceof ProfileEditError) {
       return NextResponse.json(
         { error: error.code, message: error.message },
-        { status: error.status },
+        { status: error.status, headers: retryAfter(error) },
       );
     }
     console.error("[users/profile] edit failed", error);

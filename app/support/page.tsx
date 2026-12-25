@@ -98,10 +98,13 @@ export default function SupportPage() {
                 region.
               </p>
               <p>
-                AI recognition runs on points. Members get 1,000 points every month (unused ones
-                do not carry over) and 10 points for each day they check in after studying, up to
-                300 a month. A recognition costs 100 points, a precision recognition 200. Point
-                packs can be bought in the app; check-in and purchased points do not expire.
+                AI features, including photo recognition, run on points. A free account gets 150
+                trial points once and room for 3 personal atlas cards. Buying Lifetime membership
+                adds 1,000 points once, then 500 points every month from the following month
+                (unused monthly points do not carry over), and 10 points for each day a member
+                checks in after studying, up to 300 a month. A recognition costs 100 points, a
+                precision recognition 200. Members can buy point packs in the app. Trial, welcome,
+                check-in and purchased points do not expire.
               </p>
               <p>
                 Tuji Pro subscriptions are no longer sold. Members who still had Pro were moved to

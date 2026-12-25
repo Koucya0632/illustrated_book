@@ -1,3 +1,5 @@
+import type { RateResult } from "../ratelimit";
+
 export type CollectionAvatarImage = {
   bytes: Uint8Array;
   mimeType: string;
@@ -11,6 +13,8 @@ export type CollectionAvatarRecord = {
 
 export type CollectionAvatarDependencies = {
   readOwned(userId: string, collectionId: string): Promise<CollectionAvatarRecord | null>;
+  /** Counts a photo about to be checked; the refusal when the person is over their limit. */
+  limitUpload(userId: string): Promise<RateResult | null>;
   processImage(bytes: Uint8Array): Promise<{ bytes: Uint8Array; color: string }>;
   moderateImage(bytes: Uint8Array): Promise<"accepted" | "rejected" | "unavailable">;
   uploadImage(userId: string, collectionId: string, bytes: Uint8Array): Promise<string>;
@@ -29,6 +33,7 @@ export class CollectionAvatarError extends Error {
     readonly code: string,
     message: string,
     readonly status = 400,
+    readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -57,6 +62,23 @@ export function createCollectionAvatarModule(dependencies: CollectionAvatarDepen
         throw new CollectionAvatarError(
           "invalid_image",
           "請選擇 8MB 以下的 JPG、PNG、WebP 或 HEIC 圖片",
+        );
+      }
+
+      const refused = await dependencies.limitUpload(userId);
+      if (refused?.available) {
+        throw new CollectionAvatarError(
+          "rate_limited",
+          "更換頭像的次數太多，請稍後再試",
+          429,
+          refused.retryAfterSeconds,
+        );
+      }
+      if (refused) {
+        throw new CollectionAvatarError(
+          "moderation_unavailable",
+          "暫時無法檢查圖片，請稍後再試",
+          503,
         );
       }
 

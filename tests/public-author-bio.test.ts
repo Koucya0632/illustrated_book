@@ -14,6 +14,9 @@ function harness(overrides: Partial<ProfileEditDependencies> = {}) {
     moderateText(value) {
       return runAtlasTextModeration([value]);
     },
+    async limitUpload() {
+      return null;
+    },
     async processImage(bytes) {
       calls.push("process");
       return bytes;

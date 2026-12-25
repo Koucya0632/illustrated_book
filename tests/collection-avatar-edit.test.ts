@@ -16,6 +16,9 @@ function harness(overrides: Partial<CollectionAvatarDependencies> = {}) {
     async readOwned() {
       return saved;
     },
+    async limitUpload() {
+      return null;
+    },
     async processImage() {
       return { bytes: new Uint8Array([9, 9]), color: "#4a7096" };
     },

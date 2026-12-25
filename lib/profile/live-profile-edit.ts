@@ -1,6 +1,7 @@
 import "server-only";
 import { atlasModerationThresholds, runAtlasImageModeration, runAtlasTextModeration } from "@/lib/atlas/moderation";
 import { processAvatarImage, pruneAvatarImages, uploadAvatarImage } from "@/lib/avatar-storage";
+import { limitAvatarUpload } from "@/lib/avatar-upload-limit";
 import { getProfile, updateProfile } from "@/lib/users-db";
 import { getAtlasAuthor } from "@/lib/atlas-db";
 import { createServiceRoleClient } from "@/lib/supabase/server";
@@ -9,6 +10,9 @@ import { createProfileEditModule } from "./profile-edit-core";
 export const profileEdit = createProfileEditModule({
   moderateText(value) {
     return runAtlasTextModeration([value]);
+  },
+  limitUpload(userId) {
+    return limitAvatarUpload(userId);
   },
   async processImage(bytes) {
     return processAvatarImage(Buffer.from(bytes));

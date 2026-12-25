@@ -51,6 +51,7 @@ import {
 } from "./lifecycle-rules";
 import { decideAtlasModeration, moderationScores, runAtlasTextModeration } from "./moderation";
 import { reportReason, TAKEDOWN_REASON_VALUES, type ReportTarget } from "./report-reasons";
+import type { RateResult } from "../ratelimit";
 import { canShareToSpot, spotForCard, spotShareBlocked } from "../travel/spot-tagging";
 import type { AtlasCollectionRow, AtlasItemRow, AtlasModerationVerdict, AtlasPublicItemRow } from "./types";
 
@@ -69,6 +70,8 @@ export interface ScreenDecision {
 }
 
 export interface PublicationPorts {
+  /** Counts one card sent for review; the refusal when its author is over their limit. */
+  limitSubmission(userId: string): Promise<RateResult | null>;
   screen(item: AtlasItemRow): Promise<ScreenDecision>;
   publishShareImage(input: { publicItemId: string; privateThumbPath: string }): Promise<{ path: string }>;
   removePublicObjects(paths: string[]): Promise<void>;
@@ -85,9 +88,13 @@ export type Refusal =
   | "spot_share_blocked"
   | "invalid_reason"
   | "changed"
-  | "unsupported";
+  | "unsupported"
+  | "rate_limited"
+  | "unavailable";
 
-export type Outcome<T extends object = object> = ({ ok: true } & T) | { ok: false; reason: Refusal };
+export type Outcome<T extends object = object> =
+  | ({ ok: true } & T)
+  | { ok: false; reason: Refusal; /** With `rate_limited`. */ retryAfterSeconds?: number };
 
 const refuse = (reason: Refusal): { ok: false; reason: Refusal } => ({ ok: false, reason });
 
@@ -542,14 +549,29 @@ export function createAtlasPublication(sql: Sql, ports: PublicationPorts) {
       options: { deferPublication?: boolean } = {},
     ): Promise<Outcome<SubmitResult>> {
       if (await isAuthorRestricted(userId)) return refuse("restricted");
-      const submitted = await sql.begin(async (tx) => {
+      const submittable = async (tx: Tx): Promise<Outcome<{ item: AtlasItemRow }>> => {
         const [item] = await tx<AtlasItemRow[]>`
           SELECT * FROM user_atlas_items
           WHERE id = ${itemId}::uuid AND user_id = ${userId}::uuid AND deleted_at IS NULL
           FOR UPDATE
         `;
         if (!item) return refuse("not_found");
-        if (!canSubmit(item.review_status)) return refuse("not_allowed");
+        return canSubmit(item.review_status) ? { ok: true, item } : refuse("not_allowed");
+      };
+      // Counted between two looks at the card: one that cannot be sent uses none
+      // of the allowance, and one over it stays as it was.
+      const before = await submittable(sql);
+      if (!before.ok) return before;
+      const over = await ports.limitSubmission(userId);
+      if (over) {
+        return over.available
+          ? { ok: false, reason: "rate_limited", retryAfterSeconds: over.retryAfterSeconds }
+          : refuse("unavailable");
+      }
+      const submitted = await sql.begin(async (tx) => {
+        const now = await submittable(tx);
+        if (!now.ok) return now;
+        const { item } = now;
         const slug = `${slugifyAtlas(item.lemma)}-${item.id.slice(0, 8)}`;
         const [row] = await tx<AtlasItemRow[]>`
           UPDATE user_atlas_items

@@ -8,6 +8,7 @@ import { isAtlasItemLocked } from "@/lib/atlas/entitlement";
 import { communityWriteRefusal } from "@/lib/atlas/community-gate";
 import { getCurrentUserId } from "@/lib/current-user";
 import { atlasPublication } from "@/lib/atlas/publication-live";
+import { submissionLimitResponse } from "@/lib/atlas/submission-limit";
 import { isUuid } from "@/lib/http/ids";
 
 export const runtime = "nodejs";
@@ -35,6 +36,8 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
 
   const result = await atlasPublication().submit(userId, params.id);
   if (!result.ok) {
+    const limited = submissionLimitResponse(result);
+    if (limited) return limited;
     if (result.reason === "restricted") {
       // Repeat offenders lose publishing (docs/COMMUNITY_ATLAS_PLAN.md §5.5); their private 圖鑑 keeps working.
       return NextResponse.json(

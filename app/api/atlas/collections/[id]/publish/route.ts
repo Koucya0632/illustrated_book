@@ -7,7 +7,9 @@ import { communityWriteRefusal } from "@/lib/atlas/community-gate";
 import { getCurrentUserId } from "@/lib/current-user";
 import { getOwnedAtlasCollection } from "@/lib/atlas-db";
 import { canSubmit } from "@/lib/atlas/lifecycle-rules";
+import { submitMembers } from "@/lib/atlas/collection-membership";
 import { atlasPublication } from "@/lib/atlas/publication-live";
+import { submissionLimitResponse } from "@/lib/atlas/submission-limit";
 import { publishAtlasShareImage, removeAtlasPublicObjects } from "@/lib/atlas/storage";
 import { isUuid } from "@/lib/http/ids";
 
@@ -51,28 +53,11 @@ export async function POST(_req: Request, props: { params: Promise<{ id: string 
   }
 
   const unpublishedMembers = owned.members.filter((member) => !member.public_item_id);
-  const problemItemIds: string[] = [];
-  for (const member of unpublishedMembers) {
-    if (!member.eligible) {
-      problemItemIds.push(member.id);
-      continue;
-    }
-    if (member.review_status === "rejected" || member.review_status === "takedown") {
-      problemItemIds.push(member.id);
-      continue;
-    }
-    if (
-      member.review_status === "pending" ||
-      member.review_status === "pending_auto" ||
-      member.review_status === "pending_review"
-    ) {
-      problemItemIds.push(member.id);
-      continue;
-    }
-    if (member.review_status === "approved") continue;
-    const itemOutcome = await publication.submit(userId, member.id, { deferPublication: true });
-    if (!itemOutcome.ok || itemOutcome.reviewStatus !== "approved") problemItemIds.push(member.id);
-  }
+  const submitted = await submitMembers(unpublishedMembers, (itemId) =>
+    publication.submit(userId, itemId, { deferPublication: true }),
+  );
+  if (!submitted.ok) return submissionLimitResponse(submitted)!;
+  const { problemItemIds } = submitted;
 
   if (problemItemIds.length === 0) {
     const uploaded: Array<{ itemId: string; path: string }> = [];

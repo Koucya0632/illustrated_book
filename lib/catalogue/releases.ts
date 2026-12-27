@@ -328,8 +328,16 @@ export const GUARDED_SERIES: readonly GuardedSeries[] = CATALOGUE_RELEASES.flatM
  * that opens a new topic, as parallel arrays for one `unnest` query.
  * Expansions of a live topic are left out, so the topic stays visible. */
 export const TOPIC_GATE_PLAN: { categories: readonly string[]; ids: readonly string[] } = (() => {
+  // These released words were deliberately retired; their absence must not
+  // hide the still-published convenience store topic.
+  const retired = new Set([
+    "prepaid-card-rack", "tobacco-display", "magazine-rack", "newspaper-rack",
+    "rice-ball-shelf", "bento-shelf", "sandwich-shelf", "cup-noodle-shelf",
+    "hot-food-display-case", "steamed-bun-warmer", "oden-warmer", "beverage-warmer",
+    "chilled-food-case", "drink-refrigerator", "ice-cream-freezer",
+  ]);
   const plan = GUARDED_SERIES.filter(({ expandsLiveTopic }) => !expandsLiveTopic).flatMap(
-    ({ category, ids }) => ids.map((id) => ({ category, id })),
+    ({ category, ids }) => ids.filter((id) => category !== "convenience-store" || !retired.has(id)).map((id) => ({ category, id })),
   );
   return { categories: plan.map(({ category }) => category), ids: plan.map(({ id }) => id) };
 })();

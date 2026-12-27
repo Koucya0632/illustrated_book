@@ -335,6 +335,9 @@ export const TOPIC_GATE_PLAN: { categories: readonly string[]; ids: readonly str
     "rice-ball-shelf", "bento-shelf", "sandwich-shelf", "cup-noodle-shelf",
     "hot-food-display-case", "steamed-bun-warmer", "oden-warmer", "beverage-warmer",
     "chilled-food-case", "drink-refrigerator", "ice-cream-freezer",
+    "coffee-cup-dispenser", "wet-towel-dispenser", "disposable-chopsticks-dispenser",
+    "plastic-cutlery-dispenser", "microwave-station", "convenience-store-sign",
+    "convenience-store-coffee-machine",
   ]);
   const plan = GUARDED_SERIES.filter(({ expandsLiveTopic }) => !expandsLiveTopic).flatMap(
     ({ category, ids }) => ids.filter((id) => category !== "convenience-store" || !retired.has(id)).map((id) => ({ category, id })),

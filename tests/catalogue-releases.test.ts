@@ -82,7 +82,7 @@ test("there is one guard list: both fallbacks are exactly the registry's rule", 
 
 test("the live topic gate waits for releases that open a topic, not for expansions of a live one", () => {
   const opening = GUARDED_SERIES.filter(({ expandsLiveTopic }) => !expandsLiveTopic);
-  const retired = new Set(["prepaid-card-rack", "tobacco-display", "magazine-rack", "newspaper-rack", "rice-ball-shelf", "bento-shelf", "sandwich-shelf", "cup-noodle-shelf", "hot-food-display-case", "steamed-bun-warmer", "oden-warmer", "beverage-warmer", "chilled-food-case", "drink-refrigerator", "ice-cream-freezer"]);
+  const retired = new Set(["prepaid-card-rack", "tobacco-display", "magazine-rack", "newspaper-rack", "rice-ball-shelf", "bento-shelf", "sandwich-shelf", "cup-noodle-shelf", "hot-food-display-case", "steamed-bun-warmer", "oden-warmer", "beverage-warmer", "chilled-food-case", "drink-refrigerator", "ice-cream-freezer", "coffee-cup-dispenser", "wet-towel-dispenser", "disposable-chopsticks-dispenser", "plastic-cutlery-dispenser", "microwave-station", "convenience-store-sign", "convenience-store-coffee-machine"]);
   const gated = opening.flatMap(({ category, ids }) => ids.filter(id => category !== "convenience-store" || !retired.has(id)).map(id => ({ category, id })));
   assert.deepEqual(
     TOPIC_GATE_PLAN.ids,

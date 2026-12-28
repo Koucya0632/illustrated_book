@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyAustralianVariant, australianStudyHint, hiddenAustralianIds, australianVariant, validateAustralianVariants, visibleInDirection } from "../lib/australian-word-variants";
+
+test("Taiwan MRT is excluded from Japanese catalogue and study lists only", () => {
+  assert.equal(visibleInDirection("mrt", "zh-ja"), false);
+  assert.equal(visibleInDirection("mrt", "zh-en"), true);
+  assert.ok(hiddenAustralianIds("zh-ja").includes("mrt"));
+  assert.ok(!hiddenAustralianIds("zh-en").includes("mrt"));
+});
 import { AUSTRALIAN_RENTAL_WORDS } from "../lib/australian-categories";
 import type { AustralianWordVariants } from "../lib/australian-word-variants";
 import type { Word } from "../types";
@@ -58,7 +65,7 @@ test("Australian-only words do not appear in Japanese and no partial variant can
   assert(visibleInDirection("transit-ic-card", "zh-ja", variants));
   assert(!visibleInDirection("rental-bond", "zh-ja", variants));
   assert(visibleInDirection("rental-bond", "zh-en", variants));
-  assert.deepEqual(new Set(hiddenAustralianIds("zh-ja", variants, ["rental-bond"])), new Set(AUSTRALIAN_RENTAL_WORDS));
+  assert.deepEqual(new Set(hiddenAustralianIds("zh-ja", variants, ["rental-bond"])), new Set([...AUSTRALIAN_RENTAL_WORDS, "mrt"]));
   assert(!visibleInDirection("rental-bond", "zh-en", {}));
   assert.deepEqual(hiddenAustralianIds("zh-en", {}, ["rental-bond"]), ["rental-bond"]);
   const unreserved = structuredClone(variants);

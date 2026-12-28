@@ -116,6 +116,8 @@ export function visibleInDirection(
   source: AustralianWordVariants = publishedVariants,
   reservedIds: readonly string[] = australianOnlyIds,
 ): boolean {
+  // Taiwan's MRT is not part of the Japan learning catalogue.
+  if (wordId === "mrt" && direction === "zh-ja") return false;
   if ((AUSTRALIAN_RENTAL_WORDS as readonly string[]).includes(wordId) && !australianRentalBatchActive(source)) return false;
   const australianOnly = reservedIds.includes(wordId) || source[wordId]?.visibility === "australia-only";
   if (!australianOnly) return true;
@@ -127,7 +129,7 @@ export function hiddenAustralianIds(
   source: AustralianWordVariants = publishedVariants,
   reservedIds: readonly string[] = australianOnlyIds,
 ): string[] {
-  const ids = new Set([...reservedIds, ...Object.keys(source)]);
+  const ids = new Set([...reservedIds, ...Object.keys(source), "mrt"]);
   return [...ids].filter((id) => !visibleInDirection(id, direction, source, reservedIds));
 }
 

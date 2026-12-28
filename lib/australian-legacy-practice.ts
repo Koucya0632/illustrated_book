@@ -17,7 +17,10 @@ export function legacyTextCueUrl(requestUrl: string, id: string, direction: Lear
 /** Old apps keep the searchable record, but no longer place it on a category shelf. */
 export function legacyCardWord(word: CardWord, requestUrl: string, direction: LearningDirection, lang: UiLang): CardWord {
   if (supportsTextPractice(requestUrl)) return word;
-  const imageUrl = legacyTextCueUrl(requestUrl, word.id, direction, lang);
+  // Catalogue browsing can request the real picture independently of the
+  // older client's text-only study queue and its answer-safe cue image.
+  const imageUrl = new URL(requestUrl).searchParams.get("catalogueImages") === "1"
+    ? undefined : legacyTextCueUrl(requestUrl, word.id, direction, lang);
   const hideFromShelf = excludedFromAustralianMainline(word.id, direction);
   return imageUrl || hideFromShelf
     ? { ...word, ...(imageUrl ? { imageUrl } : {}), ...(hideFromShelf ? { category: "" } : {}) }

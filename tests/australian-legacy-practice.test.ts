@@ -40,6 +40,8 @@ test("maglev uses a text cue for legacy Japanese practice and preserves the orig
   const word = { id: "maglev-train", word: "リニアモーターカー", chinese: "磁浮列車", category: "transportation", imageUrl: "https://img.example/maglev.webp" } as CardWord;
   const legacy = legacyCardWord(word, "https://tuji.example/api/words", "zh-ja", "zh-Hant");
   assert.equal(legacy.imageUrl, "https://tuji.example/practice-cues/p0-japan-v1/zh-Hant/maglev-train.png");
+  assert.equal(legacyCardWord(word, "https://tuji.example/api/words?catalogueImages=1", "zh-ja", "zh-Hant").imageUrl, word.imageUrl);
+  assert.equal(legacyTextCueUrl("https://tuji.example/api/study/queue", "maglev-train", "zh-ja", "zh-Hant"), "https://tuji.example/practice-cues/p0-japan-v1/zh-Hant/maglev-train.png");
   assert.equal(legacyCardWord(word, "https://tuji.example/api/words?textPractice=1", "zh-ja", "zh-Hant").imageUrl, word.imageUrl);
   assert.equal(legacyCardWord(word, "https://tuji.example/api/words", "zh-en", "zh-Hant").imageUrl, word.imageUrl);
 });

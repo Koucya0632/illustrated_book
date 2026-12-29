@@ -38,6 +38,12 @@ test("a 釋義 that only repeats the gloss is not a 釋義", () => {
   assert.equal(hintDefinition("水桶", " 水桶 "), undefined);
 });
 
+test("a hint never exposes the target headword in either learning direction", () => {
+  assert.equal(hintDefinition("魚乾", "日文「干物」也可指其他乾製魚介。", "干物"), undefined);
+  assert.equal(hintDefinition("牛", "英文 cow 通常指成年母牛。", "cow"), undefined);
+  assert.equal(hintDefinition("神木", "被視為神聖的樹木。", "御神木"), "被視為神聖的樹木。");
+});
+
 // MARK: - glossForReader (the ja/en read boundary)
 
 test("a ja reader gets the term on the headline and the sentence as the 釋義", () => {

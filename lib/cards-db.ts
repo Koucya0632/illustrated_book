@@ -391,7 +391,7 @@ export async function fetchDue(
       id: card.word_id,
       word: String(r.w_target_word ?? r.w_word),
       chinese,
-      definition: hintDefinition(chinese, r.w_definition as string | null),
+      definition: hintDefinition(chinese, r.w_definition as string | null, String(r.w_target_word ?? r.w_word)),
       image_url: String(r.w_image),
       pronunciation: String(r.w_pron),
       reading: r.w_reading ? String(r.w_reading) : undefined,
@@ -521,7 +521,7 @@ export async function getCardById(cardId: number, userId: string): Promise<CardW
       chinese: String(r.w_chinese),
       // The answer path does not render the word, but a `DueCard` that carries
       // a 釋義 only when `fetchDue` built it is a shape with two meanings.
-      definition: hintDefinition(String(r.w_chinese), r.w_definition as string | null),
+      definition: hintDefinition(String(r.w_chinese), r.w_definition as string | null, String(r.w_target_word ?? r.w_word)),
       image_url: String(r.w_image),
       pronunciation: String(r.w_pron),
       reading: r.w_reading ? String(r.w_reading) : undefined,

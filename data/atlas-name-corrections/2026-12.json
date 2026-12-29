@@ -1,0 +1,681 @@
+[
+  {
+    "id": "art-museum",
+    "ja": "美術館",
+    "category": "street",
+    "before": "收藏及展示藝術作品的場所。",
+    "name": "美術館"
+  },
+  {
+    "id": "beach",
+    "ja": "ビーチ",
+    "category": "nature-and-scenery",
+    "before": "海邊覆蓋沙或小石的岸邊。",
+    "name": "海灘"
+  },
+  {
+    "id": "beach-umbrella",
+    "ja": "ビーチパラソル",
+    "category": "outdoor-activities",
+    "before": "在海灘遮陽用的大傘。",
+    "name": "海灘陽傘"
+  },
+  {
+    "id": "bell-tower",
+    "ja": "鐘楼",
+    "category": "shrines-and-temples",
+    "before": "設有鐘供敲響的樓閣。",
+    "name": "鐘樓"
+  },
+  {
+    "id": "beluga",
+    "ja": "シロイルカ",
+    "category": "animals",
+    "before": "一種頭部圓隆、沒有背鰭的海洋哺乳動物；成體呈白色。",
+    "name": "白鯨"
+  },
+  {
+    "id": "bingata",
+    "ja": "紅型",
+    "category": "traditional-crafts",
+    "before": "沖繩傳統的彩色染布工藝。",
+    "name": "紅型染"
+  },
+  {
+    "id": "bitter-melon",
+    "ja": "ゴーヤー",
+    "category": "supermarket",
+    "before": "味道帶苦的綠色瓜類蔬菜。",
+    "name": "苦瓜"
+  },
+  {
+    "id": "black-tailed-gull",
+    "ja": "ウミネコ",
+    "category": "animals",
+    "before": "尾部有黑色帶紋的鷗類海鳥。",
+    "name": "黑尾鷗"
+  },
+  {
+    "id": "camel",
+    "ja": "ラクダ",
+    "category": "animals",
+    "before": "背上有駝峰的大型哺乳動物。",
+    "name": "駱駝"
+  },
+  {
+    "id": "cape",
+    "ja": "岬",
+    "category": "nature-and-scenery",
+    "before": "向海中突出的陸地。",
+    "name": "海岬"
+  },
+  {
+    "id": "cave",
+    "ja": "洞窟",
+    "category": "nature-and-scenery",
+    "before": "岩石或地面中自然形成的較大空洞。",
+    "name": "洞窟"
+  },
+  {
+    "id": "cliff",
+    "ja": "断崖",
+    "category": "nature-and-scenery",
+    "before": "陡峭的岩壁或山崖。",
+    "name": "懸崖"
+  },
+  {
+    "id": "climbing-kiln",
+    "ja": "登り窯",
+    "category": "traditional-crafts",
+    "before": "沿斜坡建造、用來燒陶器的窯。",
+    "name": "登窯"
+  },
+  {
+    "id": "conger-eel",
+    "ja": "穴子",
+    "category": "supermarket",
+    "before": "身體細長的糯鰻科海魚；「星鰻」、「穴子」和 conger eel 都可指多種。日本的「真穴子」是其中的繁星糯鰻。",
+    "name": "海鰻"
+  },
+  {
+    "id": "coral",
+    "ja": "サンゴ",
+    "category": "nature-and-scenery",
+    "before": "海中的動物，許多珊瑚由珊瑚蟲組成群體。",
+    "name": "珊瑚"
+  },
+  {
+    "id": "cow",
+    "ja": "牛",
+    "category": "animals",
+    "before": "飼養於牧場或農場的牛；英文 cow 通常指成年母牛。",
+    "name": "牛"
+  },
+  {
+    "id": "crane-bird",
+    "ja": "鶴",
+    "category": "animals",
+    "before": "腿和頸長的大型鳥類。",
+    "name": "鶴"
+  },
+  {
+    "id": "diver",
+    "ja": "ダイバー",
+    "category": "outdoor-activities",
+    "before": "潛入水中的人。",
+    "name": "潛水員"
+  },
+  {
+    "id": "dried-fish",
+    "ja": "干物",
+    "category": "supermarket",
+    "before": "本詞指經乾燥處理的魚；日文「干物」也可指其他乾製魚介。",
+    "name": "魚乾"
+  },
+  {
+    "id": "earthen-wall",
+    "ja": "土塀",
+    "category": "castles-and-history",
+    "before": "以泥土等材料築成的圍牆。",
+    "name": "土牆"
+  },
+  {
+    "id": "engawa",
+    "ja": "縁側",
+    "category": "onsen-ryokan",
+    "before": "日式房屋面向庭園等的木板走廊。",
+    "name": "緣側"
+  },
+  {
+    "id": "fitting-room",
+    "ja": "試着室",
+    "category": "clothing",
+    "before": "在商店裡試穿衣服的空間。",
+    "name": "試衣間"
+  },
+  {
+    "id": "forest",
+    "ja": "森",
+    "category": "nature-and-scenery",
+    "before": "樹木密集生長的廣大區域。",
+    "name": "森林"
+  },
+  {
+    "id": "fukugi-tree",
+    "ja": "フクギ",
+    "category": "nature-and-scenery",
+    "before": "常綠喬木，葉片厚且成對生長，在沖繩常種作防風林。",
+    "name": "福木"
+  },
+  {
+    "id": "griddle",
+    "ja": "鉄板",
+    "category": "restaurant",
+    "before": "用來烹調食物的平坦金屬熱板。",
+    "name": "鐵板"
+  },
+  {
+    "id": "hiking-trail",
+    "ja": "登山道",
+    "category": "nature-and-scenery",
+    "before": "供登山者行走的山路。",
+    "name": "登山步道"
+  },
+  {
+    "id": "hydrangea",
+    "ja": "あじさい",
+    "category": "nature-and-scenery",
+    "before": "開出一簇簇花朵的繡球屬植物。",
+    "name": "繡球花"
+  },
+  {
+    "id": "irori-hearth",
+    "ja": "囲炉裏",
+    "category": "onsen-ryokan",
+    "before": "設於日式房屋地板中的傳統爐床。",
+    "name": "地爐"
+  },
+  {
+    "id": "island",
+    "ja": "島",
+    "category": "nature-and-scenery",
+    "before": "四面環水的陸地；小島是較小的島嶼。",
+    "name": "島嶼"
+  },
+  {
+    "id": "islet",
+    "ja": "小島",
+    "category": "nature-and-scenery",
+    "before": "面積小的島嶼。",
+    "name": "小島"
+  },
+  {
+    "id": "karaage",
+    "ja": "唐揚げ",
+    "category": "restaurant",
+    "before": "將雞肉裹粉油炸而成的日式料理。唐揚也可使用其他食材。",
+    "name": "日式唐揚"
+  },
+  {
+    "id": "karakuri-puppet",
+    "ja": "からくり人形",
+    "category": "festivals",
+    "before": "利用機械裝置活動的人偶。",
+    "name": "機關人偶"
+  },
+  {
+    "id": "kariyushi-shirt",
+    "ja": "かりゆしウェア",
+    "category": "clothing",
+    "before": "沖繩風格的嘉利吉服飾之一，為輕便的圖案襯衫。",
+    "name": "嘉利吉襯衫"
+  },
+  {
+    "id": "kishimen",
+    "ja": "きしめん",
+    "category": "restaurant",
+    "before": "日本的一種寬扁麵條。",
+    "name": "寬扁麵"
+  },
+  {
+    "id": "lattice-window",
+    "ja": "格子窓",
+    "category": "castles-and-history",
+    "before": "裝有木格子的窗戶。傳統町家正面可見木格子；格子窗也可以使用其他材料。",
+    "name": "格子窗"
+  },
+  {
+    "id": "life-jacket",
+    "ja": "ライフジャケット",
+    "category": "outdoor-activities",
+    "before": "幫助人在水中保持浮力的背心。",
+    "name": "救生衣"
+  },
+  {
+    "id": "lighthouse",
+    "ja": "灯台",
+    "category": "nature-and-scenery",
+    "before": "利用燈光為船隻標示海岸或航路的塔。",
+    "name": "燈塔"
+  },
+  {
+    "id": "maglev-train",
+    "ja": "リニアモーターカー",
+    "category": "transportation",
+    "before": "利用磁力懸浮行駛的列車。日文リニアモーターカー也可指以車輪支撐的列車。",
+    "name": "磁浮列車"
+  },
+  {
+    "id": "maneki-neko",
+    "ja": "招き猫",
+    "category": "traditional-crafts",
+    "before": "舉起一隻前腳招來好運的貓形擺飾。",
+    "name": "招財貓"
+  },
+  {
+    "id": "manta-ray",
+    "ja": "マンタ",
+    "category": "animals",
+    "before": "具有寬大鰭翼的大型魟魚。",
+    "name": "鬼蝠魟"
+  },
+  {
+    "id": "memorial-monument",
+    "ja": "慰霊碑",
+    "category": "street",
+    "before": "為紀念逝者而設的碑。",
+    "name": "慰靈碑"
+  },
+  {
+    "id": "mitarashi-dango",
+    "ja": "みたらし団子",
+    "category": "local-food",
+    "before": "串起來烤，塗上醬油醬汁的糰子。",
+    "name": "醬油糰子"
+  },
+  {
+    "id": "momiji-manju",
+    "ja": "もみじ饅頭",
+    "category": "festivals",
+    "before": "楓葉形狀的日式糕點，常有餡，也有無餡的種類。",
+    "name": "楓葉饅頭"
+  },
+  {
+    "id": "morning-market",
+    "ja": "朝市",
+    "category": "sightseeing",
+    "before": "早上舉行的市場。",
+    "name": "早市"
+  },
+  {
+    "id": "orca",
+    "ja": "シャチ",
+    "category": "animals",
+    "before": "身體呈黑白色的大型海豚科海洋哺乳動物。",
+    "name": "虎鯨"
+  },
+  {
+    "id": "palm-tree",
+    "ja": "ヤシの木",
+    "category": "nature-and-scenery",
+    "before": "棕櫚科的樹，具有大型羽狀或扇狀葉片；椰子樹是其中一種，並非所有棕櫚樹都結椰子。",
+    "name": "棕櫚樹"
+  },
+  {
+    "id": "paper-crane",
+    "ja": "折り鶴",
+    "category": "traditional-crafts",
+    "before": "用紙摺成的鶴。",
+    "name": "紙鶴"
+  },
+  {
+    "id": "pigeon",
+    "ja": "鳩",
+    "category": "animals",
+    "before": "常見於城市和公園的鴿科鳥類。",
+    "name": "鴿子"
+  },
+  {
+    "id": "prayer-wheel",
+    "ja": "マニ車",
+    "category": "shrines-and-temples",
+    "before": "內藏經文、可旋轉的佛教法器。",
+    "name": "轉經筒"
+  },
+  {
+    "id": "rabbit-statue",
+    "ja": "うさぎの像",
+    "category": "shrines-and-temples",
+    "before": "兔子造型的雕像。",
+    "name": "兔子雕像"
+  },
+  {
+    "id": "ranch",
+    "ja": "牧場",
+    "category": "nature-and-scenery",
+    "before": "飼養或放牧牲畜的地方；英語 ranch 常指較大型的畜牧場。",
+    "name": "牧場"
+  },
+  {
+    "id": "red-tile-roof",
+    "ja": "赤瓦の屋根",
+    "category": "castles-and-history",
+    "before": "紅瓦屋頂是以紅色瓦片覆蓋的屋頂。日文「赤瓦」指紅色瓦片；「赤瓦の屋根」才指紅瓦屋頂。",
+    "name": "紅瓦屋頂"
+  },
+  {
+    "id": "rice-field",
+    "ja": "田んぼ",
+    "category": "nature-and-scenery",
+    "before": "種植稻米的田地。",
+    "name": "稻田"
+  },
+  {
+    "id": "rock",
+    "ja": "岩",
+    "category": "nature-and-scenery",
+    "before": "由礦物構成的大塊天然石頭。",
+    "name": "岩石"
+  },
+  {
+    "id": "sacred-rope",
+    "ja": "しめ縄",
+    "category": "shrines-and-temples",
+    "before": "神社等處用來標示神聖潔淨場所的草繩；注連繩也可能以其他材料製成。出雲大社神樂殿的注連繩曾使用稻草。",
+    "name": "注連繩"
+  },
+  {
+    "id": "sacred-tree",
+    "ja": "御神木",
+    "category": "shrines-and-temples",
+    "before": "被視為神聖的樹木。",
+    "name": "神木"
+  },
+  {
+    "id": "sake-brewery",
+    "ja": "酒蔵",
+    "category": "castles-and-history",
+    "before": "釀造日本清酒的場所。",
+    "name": "清酒釀造廠"
+  },
+  {
+    "id": "salmon-roe",
+    "ja": "いくら",
+    "category": "supermarket",
+    "before": "鮭魚的卵，可作為食材。",
+    "name": "鮭魚卵"
+  },
+  {
+    "id": "samurai-armor",
+    "ja": "鎧兜",
+    "category": "castles-and-history",
+    "before": "武士穿的鎧甲與頭盔。",
+    "name": "武士鎧甲與頭盔"
+  },
+  {
+    "id": "samurai-residence",
+    "ja": "武家屋敷",
+    "category": "castles-and-history",
+    "before": "武士居住的宅邸。",
+    "name": "武士宅邸"
+  },
+  {
+    "id": "sand",
+    "ja": "砂",
+    "category": "nature-and-scenery",
+    "before": "細小的岩石和礦物顆粒。",
+    "name": "沙"
+  },
+  {
+    "id": "sand-dune",
+    "ja": "砂丘",
+    "category": "nature-and-scenery",
+    "before": "風搬運的沙粒堆積形成的丘狀地形。",
+    "name": "沙丘"
+  },
+  {
+    "id": "sand-sculpture",
+    "ja": "砂像",
+    "category": "street",
+    "before": "用沙塑造成的作品。",
+    "name": "沙雕"
+  },
+  {
+    "id": "sanshin",
+    "ja": "三線",
+    "category": "festivals",
+    "before": "沖繩傳統的三弦撥弦樂器。",
+    "name": "三線"
+  },
+  {
+    "id": "sata-andagi",
+    "ja": "サーターアンダギー",
+    "category": "local-food",
+    "before": "沖繩的球形油炸甜點。",
+    "name": "沖繩炸甜甜圈"
+  },
+  {
+    "id": "sea-grapes",
+    "ja": "海ぶどう",
+    "category": "supermarket",
+    "before": "像小顆葡萄的可食用綠藻。",
+    "name": "海葡萄"
+  },
+  {
+    "id": "sea-turtle",
+    "ja": "ウミガメ",
+    "category": "animals",
+    "before": "適應海洋生活的龜類。",
+    "name": "海龜"
+  },
+  {
+    "id": "seared-bonito",
+    "ja": "カツオのたたき",
+    "category": "restaurant",
+    "before": "表面炙燒後切片的鰹魚料理。",
+    "name": "炙燒鰹魚"
+  },
+  {
+    "id": "shark",
+    "ja": "サメ",
+    "category": "animals",
+    "before": "多數生活在海中的一類軟骨魚。",
+    "name": "鯊魚"
+  },
+  {
+    "id": "shisa",
+    "ja": "シーサー",
+    "category": "traditional-crafts",
+    "before": "沖繩傳統的獅形守護像。",
+    "name": "沖繩獅子像"
+  },
+  {
+    "id": "shrimp",
+    "ja": "エビ",
+    "category": "supermarket",
+    "before": "身體細長、有分節外殼及長觸鬚的可食用甲殼類。",
+    "name": "蝦"
+  },
+  {
+    "id": "shrine-corridor",
+    "ja": "回廊",
+    "category": "shrines-and-temples",
+    "before": "連接建築的有頂走廊。",
+    "name": "迴廊"
+  },
+  {
+    "id": "snorkel",
+    "ja": "シュノーケル",
+    "category": "outdoor-activities",
+    "before": "浮潛時將管口伸出水面，讓臉在水中的人呼吸的管子。",
+    "name": "浮潛呼吸管"
+  },
+  {
+    "id": "snow",
+    "ja": "雪",
+    "category": "nature-and-scenery",
+    "before": "從雲中降下的冰晶。",
+    "name": "雪"
+  },
+  {
+    "id": "snow-rope-support",
+    "ja": "雪吊り",
+    "category": "castles-and-history",
+    "before": "用繩索支撐樹枝，防止積雪壓折的設施。",
+    "name": "雪吊"
+  },
+  {
+    "id": "spiny-lobster",
+    "ja": "伊勢海老",
+    "category": "supermarket",
+    "before": "具長觸角的龍蝦科海鮮；英文 spiny lobster 可指多種龍蝦科動物，日文「伊勢海老」既可指其中一種，也可泛指相關類群。",
+    "name": "龍蝦"
+  },
+  {
+    "id": "spiral-staircase",
+    "ja": "らせん階段",
+    "category": "street",
+    "before": "繞著中心向上或向下的樓梯。",
+    "name": "螺旋階梯"
+  },
+  {
+    "id": "squid",
+    "ja": "イカ",
+    "category": "supermarket",
+    "before": "常作食材的海洋軟體動物，通常有八條腕和兩條觸腕。",
+    "name": "魷魚"
+  },
+  {
+    "id": "starry-sky",
+    "ja": "星空",
+    "category": "nature-and-scenery",
+    "before": "布滿可見星星的天空。",
+    "name": "星空"
+  },
+  {
+    "id": "stone-buddha",
+    "ja": "石仏",
+    "category": "shrines-and-temples",
+    "before": "以石頭雕成的佛教尊像，包括佛、菩薩及羅漢等。",
+    "name": "石造佛像"
+  },
+  {
+    "id": "stone-pavement",
+    "ja": "石畳",
+    "category": "castles-and-history",
+    "before": "以石塊鋪成的路面。",
+    "name": "石板路"
+  },
+  {
+    "id": "storehouse",
+    "ja": "蔵",
+    "category": "castles-and-history",
+    "before": "儲存物品的傳統日式倉庫，常有厚實的牆壁。",
+    "name": "倉庫"
+  },
+  {
+    "id": "sugarcane",
+    "ja": "サトウキビ",
+    "category": "nature-and-scenery",
+    "before": "莖含糖分、可用來製糖的植物。",
+    "name": "甘蔗"
+  },
+  {
+    "id": "sunset",
+    "ja": "夕日",
+    "category": "nature-and-scenery",
+    "before": "夕陽指傍晚西沉的太陽；英語 sunset 指日落的時刻或景象。",
+    "name": "夕陽"
+  },
+  {
+    "id": "tea-field",
+    "ja": "茶畑",
+    "category": "nature-and-scenery",
+    "before": "種植茶樹的田地。",
+    "name": "茶園"
+  },
+  {
+    "id": "tea-house",
+    "ja": "茶屋",
+    "category": "restaurant",
+    "before": "供客人喝茶休息的店或場所。",
+    "name": "茶屋"
+  },
+  {
+    "id": "tidal-flat",
+    "ja": "干潟",
+    "category": "nature-and-scenery",
+    "before": "本詞指潮間帶中由泥或沙構成、退潮時露出的平坦地帶；潮間帶也包括岩岸等其他地形。",
+    "name": "潮間帶泥灘"
+  },
+  {
+    "id": "tropical-fish",
+    "ja": "熱帯魚",
+    "category": "animals",
+    "before": "生活在熱帶水域的魚。",
+    "name": "熱帶魚"
+  },
+  {
+    "id": "turret",
+    "ja": "櫓",
+    "category": "castles-and-history",
+    "before": "城郭中用於防守或觀察的建築。",
+    "name": "城郭櫓樓"
+  },
+  {
+    "id": "wagyu",
+    "ja": "和牛",
+    "category": "supermarket",
+    "before": "日本指定的四種肉牛品種及這四種之間的雜交牛，也指牠們的肉。",
+    "name": "和牛"
+  },
+  {
+    "id": "water-buffalo",
+    "ja": "水牛",
+    "category": "animals",
+    "before": "生活在濕地、常用於農耕或拉車的牛科動物。",
+    "name": "水牛"
+  },
+  {
+    "id": "water-cannon",
+    "ja": "放水銃",
+    "category": "castles-and-history",
+    "before": "噴射大量水，以協助滅火或防止火勢蔓延的設備。",
+    "name": "放水銃"
+  },
+  {
+    "id": "waterway",
+    "ja": "用水路",
+    "category": "castles-and-history",
+    "before": "為引水或排水而設置的水路。",
+    "name": "水路"
+  },
+  {
+    "id": "wave",
+    "ja": "波",
+    "category": "nature-and-scenery",
+    "before": "水面起伏向前移動形成的波浪。",
+    "name": "波浪"
+  },
+  {
+    "id": "wetsuit",
+    "ja": "ウェットスーツ",
+    "category": "outdoor-activities",
+    "before": "貼身穿著、可進入少量水並幫助水中保暖的濕式防寒衣；不同於以密封方式阻擋進水的乾式防寒衣。",
+    "name": "濕式防寒衣"
+  },
+  {
+    "id": "wind-ripple",
+    "ja": "風紋",
+    "category": "nature-and-scenery",
+    "before": "風吹過沙地形成的波紋。",
+    "name": "沙紋"
+  },
+  {
+    "id": "zenzai",
+    "ja": "ぜんざい",
+    "category": "restaurant",
+    "before": "以紅豆煮成的甜湯或甜點。",
+    "name": "紅豆甜湯"
+  }
+]

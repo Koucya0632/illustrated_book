@@ -26,9 +26,14 @@
 export function hintDefinition(
   gloss: string,
   definition: string | null | undefined,
+  answer?: string | null,
 ): string | undefined {
   const text = definition?.trim();
   if (!text) return undefined;
+  // A detailed explanation can include the target word verbatim. Never put
+  // that explanation on a study hint, even when it differs from the gloss.
+  const target = answer?.trim();
+  if (target && text.normalize("NFKC").toLocaleLowerCase().includes(target.normalize("NFKC").toLocaleLowerCase())) return undefined;
   return text === gloss.trim() ? undefined : text;
 }
 

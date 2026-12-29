@@ -41,7 +41,10 @@ test("Android foreground launches retain their platform and session", () => {
   });
 });
 
-for (const type of ["scene_walk_done_shown", "scene_walk_done_tapped", "scene_walk_detail_shown", "scene_walk_detail_tapped"]) {
+for (const type of [
+  "scene_practice_start", "scene_practice_complete",
+  "scene_walk_done_shown", "scene_walk_done_tapped", "scene_walk_detail_shown", "scene_walk_detail_tapped",
+]) {
   test(`${type} is accepted with the scene id as category`, () => {
     const result = parseAnalyticsEvent({ type, category: "konbini-checkout", platform: "ios", sessionId: "s1" });
     assert.deepEqual(result, {

@@ -1,6 +1,7 @@
 // Default: read-only preflight. --apply is a separately authorized live write.
 import fs from "node:fs";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl.ts";
 
 const input = "data/atlas-name-corrections/2026-12.json";
 const entries = JSON.parse(fs.readFileSync(input, "utf8"));
@@ -9,7 +10,7 @@ if (new Set(ids).size !== ids.length || entries.some(e => !e.name?.trim() || /[ã
 if (!process.env.DATABASE_URL) throw Error("DATABASE_URL missing");
 const apply = process.argv.includes("--apply");
 const resume = process.argv.includes("--resume");
-const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(process.env.DATABASE_URL, { ssl: dbSsl(process.env.DATABASE_URL), prepare: false, max: 1 });
 try {
   const output = await sql.begin(async tx => {
     if (!apply) await tx`SET TRANSACTION READ ONLY`;

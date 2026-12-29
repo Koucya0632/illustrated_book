@@ -82,11 +82,29 @@ async function saved(userId: string, author: string, name: string, kind: Kind) {
     VALUES (${userId}, ${id}, 'image_recall', ${state(kind).status}, ${at}, ${at})`;
 }
 
-interface Stats { total: number; seen: number; due: number; new: number }
+/** An official word with its English card. Later statuses: 'archived' once it is withdrawn. */
+async function word(id: string, name: string) {
+  await sql`INSERT INTO categories (id, name, name_zh, emoji) VALUES ('bedroom', 'Bedroom', '臥室', '-') ON CONFLICT DO NOTHING`;
+  await sql`INSERT INTO words (id, word, category, part_of_speech, pronunciation, image_url, status)
+    VALUES (${id}, ${name}, 'bedroom', 'noun', '', 'w.webp', 'published')`;
+  await sql`INSERT INTO word_definitions (word_id, language, definition) VALUES (${id}, 'zh', ${"官方" + name})`;
+  const [card] = await sql<{ id: string }[]>`INSERT INTO cards (word_id, card_type, front, back, deck_key)
+    VALUES (${id}, '單字卡', ${"官方" + name}, ${name}, 'image-en') RETURNING id`;
+  return card.id;
+}
+
+/** `userId` learned the card two days ago and it has come due. */
+async function learned(userId: string, cardId: string) {
+  const at = new Date(Date.now() - 2 * 86_400_000);
+  await sql`INSERT INTO user_cards (user_id, card_id, status, next_review_at, last_reviewed_at, created_at)
+    VALUES (${userId}, ${cardId}, '學習中', ${new Date(Date.now() - 86_400_000)}, ${at}, ${at})`;
+}
+
+interface Stats { total: number; seen: number; due: number; new: number; byStatus: { status: string; c: number }[] }
 interface Queue { queue: { word: { word: string }; choices: string[] }[]; stats: Stats }
 const pick = ({ total, seen, due, new: fresh }: Stats) => ({ total, seen, due, new: fresh });
 
-test("the study queue with cards whose name has nothing to ask", async t => {
+test("the study queue and its counts", async t => {
   try {
     await createSchema();
     const { GET: queueRoute } = await import("../app/api/study/queue/route");
@@ -158,6 +176,30 @@ test("the study queue with cards whose name has nothing to ask", async t => {
       const data = await get<Queue>(queueRoute, "mode=new&category=custom");
       assert.deepEqual(data.queue, []);
       assert.deepEqual(pick(data.stats), { total: 0, seen: 0, due: 0, new: 0 });
+    });
+
+    await t.test("a learned word that was withdrawn leaves the counts with the queue", async () => {
+      signedIn = await user();
+      await word("test-pillowcase", "Pillowcase");
+      await learned(signedIn, await word("test-duvet", "Duvet"));
+      await learned(signedIn, await word("test-archived", "Bedwarmer"));
+      await learned(signedIn, await word("test-deleted", "Nightcap"));
+      await sql`UPDATE words SET status = 'archived' WHERE id = 'test-archived'`;
+      await sql`UPDATE words SET deleted_at = now() WHERE id = 'test-deleted'`;
+
+      const review = await get<Queue>(queueRoute, "mode=review");
+      assert.deepEqual(names(review), ["Duvet"]);
+      const { stats } = await get<{ stats: Stats }>(statsRoute, "category=bedroom");
+      assert.deepEqual(pick(stats), { total: 2, seen: 1, due: 1, new: 1 });
+      assert.deepEqual(stats.byStatus, [{ status: "學習中", c: 1 }]);
+    });
+
+    await t.test("with only withdrawn words due, nothing is offered for review", async () => {
+      signedIn = await user();
+      const [card] = await sql<{ id: string }[]>`SELECT id FROM cards WHERE word_id = 'test-archived'`;
+      await learned(signedIn, card.id);
+      assert.deepEqual(names(await get<Queue>(queueRoute, "mode=review")), []);
+      assert.equal((await get<{ stats: Stats }>(statsRoute, "")).stats.due, 0);
     });
   } finally {
     await sql.end();

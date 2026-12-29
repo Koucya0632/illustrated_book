@@ -611,13 +611,18 @@ async function studyStatsRaw(
     AND (NOT (c.word_id = ANY(${australianMainlineExcludedIds})) OR EXISTS (
       SELECT 1 FROM user_cards uc WHERE uc.user_id = ${userId}::uuid AND uc.card_id = c.id
     ))` : sql``;
+  // A withdrawn word keeps its user_cards row, but fetchDue never serves it:
+  // counted as due, it opens an empty review that can't be finished.
+  // `todayNew` leaves this out on purpose. It records what was learned today,
+  // and withdrawing a word doesn't undo that.
+  const servedFilter = sql`AND w.deleted_at IS NULL AND w.status = 'published'`;
   const [totalRows, seenRows, dueRows, todayNewRows, byStatus] = await Promise.all([
     sql`
       SELECT count(*)::int AS total
       FROM cards c
       JOIN words w ON w.id = c.word_id
-      WHERE w.deleted_at IS NULL AND w.status = 'published'
-        AND c.deck_key = ${deckKey}
+      WHERE c.deck_key = ${deckKey}
+      ${servedFilter}
       ${catFilter}
       ${regionFilter}
       ${totalMainlineFilter}
@@ -629,6 +634,7 @@ async function studyStatsRaw(
       JOIN words w ON w.id = c.word_id
       WHERE uc.user_id = ${userId}::uuid
         AND c.deck_key = ${deckKey}
+      ${servedFilter}
       ${ucCatFilter}
       ${regionFilter}
     ` as Promise<{ seen: number }[]>,
@@ -639,6 +645,7 @@ async function studyStatsRaw(
       JOIN words w ON w.id = c.word_id
       WHERE uc.user_id = ${userId}::uuid AND uc.next_review_at <= now()
         AND c.deck_key = ${deckKey}
+      ${servedFilter}
       ${dueFilter}
       ${regionFilter}
     ` as Promise<{ due: number }[]>,
@@ -661,6 +668,7 @@ async function studyStatsRaw(
       JOIN words w ON w.id = c.word_id
       WHERE uc.user_id = ${userId}::uuid
         AND c.deck_key = ${deckKey}
+      ${servedFilter}
       ${ucCatFilter}
       ${regionFilter}
       GROUP BY uc.status

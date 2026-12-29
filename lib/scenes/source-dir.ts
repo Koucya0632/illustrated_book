@@ -9,6 +9,7 @@ import sharp from "sharp";
 import type { LocalizedText } from "../scene-walk/content";
 import { contentFile, mediaNamesOf, type Backdrop, type RawScene, type SceneMediaFile, type ScenePackage } from "./package";
 import type { SceneGroup } from "./releases";
+import { checkWordReveal } from "./word-reveal-guard";
 
 export type SceneDir = "scenes" | "Tuji/Resources/Scenes";
 
@@ -74,6 +75,7 @@ export async function readScene(iosRepo: string, dir: SceneDir, id: string,
   const root = join(iosRepo, dir);
   const scene = readJson<RawScene>(join(root, `${id}.json`));
   if (scene.id !== id) throw new Error(`${id}.json: its id is ${scene.id}`);
+  checkWordReveal(scene);
 
   const names = mediaNamesOf(scene);
   const files = new Map<string, Buffer>();
@@ -96,6 +98,9 @@ export async function readScene(iosRepo: string, dir: SceneDir, id: string,
   const notesPath = join(root, "images/index.json");
   const notes = existsSync(notesPath) ? readJson<Record<string, { backdrop?: unknown; label?: unknown; source?: unknown }>>(notesPath) : {};
   const backgrounds = new Set(Object.values(scene.stage?.steps ?? {}).map(step => step.background));
+  const props = new Set(Object.values(scene.stage?.steps ?? {}).flatMap(step => [
+    ...(step.props ?? []), ...(step.replies ?? []).flatMap(reply => reply.show ?? []),
+  ]));
   for (const name of names.images) {
     if (!NAME.test(name)) throw new Error(`${id}: not a picture name: ${name}`);
     const path = PICTURE_TYPES.map(ext => join(root, "images", `${name}.${ext}`)).find(existsSync) ?? assets.get(name);
@@ -108,12 +113,16 @@ export async function readScene(iosRepo: string, dir: SceneDir, id: string,
     if (known) throw new Error(`${id}: 圖片 ${name} 換了內容，App 會繼續用內建的那一張，請換檔名`);
 
     const note = notes[name];
+    const image = await sharp(files.get(entry.file)!).metadata();
+    const format = path.endsWith(".png") ? "png" : "jpeg";
+    if (image.format !== format || !image.width || !image.height) throw new Error(`${id}: ${name} image format does not match its extension`);
     if (backgrounds.has(name)) {
       if (!isBackdrop(note?.backdrop)) throw new Error(`${id}: ${name} needs a backdrop in images/index.json, every position from 0 to 1`);
-      const { width, height } = await sharp(files.get(entry.file)!).metadata();
+      const { width, height } = image;
       if (Math.abs((width * 3) / (height * 2) - 1) > 0.01) throw new Error(`${id}: ${name} is ${width}×${height}; a background is 2:3`);
       entry.backdrop = note.backdrop;
-    } else {
+    }
+    if (props.has(name)) {
       if (!isLabel(note?.label)) throw new Error(`${id}: ${name} needs a label in images/index.json, in zh-Hant, zh-Hans and en`);
       entry.label = note.label;
     }

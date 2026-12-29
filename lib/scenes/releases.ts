@@ -5,7 +5,8 @@
 import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import type { LocalizedText } from "../scene-walk/content";
-import { encodePackage, shortCode, withRevision, type ScenePackage } from "./package";
+import { encodePackage, mediaNamesOf, shortCode, withRevision, type ScenePackage } from "./package";
+import { checkWordReveal } from "./word-reveal-guard";
 
 /** Formats some released app can play. A new 題型 is added here when its app version is out. */
 export const PUBLISHABLE_SCHEMAS = [3];
@@ -94,6 +95,10 @@ export function catalogCode(catalog: Pick<SceneCatalog, "groups" | "scenes">): s
 async function insertRelease(tx: postgres.TransactionSql, pkg: ScenePackage,
   row: { status: "draft" | "published"; bundled?: boolean; restoredFrom?: number }): Promise<string> {
   const { scene } = pkg;
+  checkWordReveal(scene);
+  if (row.status === "published" && !PUBLISHABLE_SCHEMAS.includes(scene.schemaVersion)) {
+    throw new SceneReleaseError("unpublishable_schema", `${scene.id}: schema cannot be published`);
+  }
   const { file } = encodePackage(pkg);
   await tx`INSERT INTO scene_releases
       (scene_id, revision, status, schema_version, destination, bundled, package, package_file, restored_from, published_at)
@@ -112,6 +117,7 @@ export async function nextRevision(sql: Reader, sceneId: string): Promise<number
 
 /** `groups` null leaves the draft channel's groups as they are. */
 export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[] | null): Promise<{ code: string }> {
+  checkWordReveal(pkg.scene);
   const { id, revision } = pkg.scene;
   return await change(sql, async tx => {
     const next = await nextRevision(tx, id);
@@ -128,6 +134,10 @@ export async function saveDraft(sql: Sql, pkg: ScenePackage, groups: SceneGroup[
 
 /** The 場面 the apps were built with, as revision 1. Once only. */
 export async function importBundled(sql: Sql, pkgs: ScenePackage[], groups: SceneGroup[]): Promise<void> {
+  for (const pkg of pkgs) {
+    checkWordReveal(pkg.scene);
+    if (!PUBLISHABLE_SCHEMAS.includes(pkg.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${pkg.scene.id}: schema cannot be published`);
+  }
   await change(sql, async tx => {
     const known = await tx<{ scene_id: string }[]>`
       SELECT DISTINCT scene_id FROM scene_releases WHERE scene_id = ANY(${pkgs.map(pkg => pkg.scene.id)})`;
@@ -147,13 +157,70 @@ export interface PublishChange {
   groups: { from: SceneGroup[]; to: SceneGroup[] };
 }
 
+/** Verify public bytes before publishing or restoring a package. */
+async function verifyPublicPackage(pkg: ScenePackage, packageFile: string, sceneId: string,
+  readObject: ((file: string) => Promise<Buffer>) | undefined, verifiedMedia = new Map<string, Promise<number>>()): Promise<void> {
+  // This checks the public object observed now. Storage is mutable and is not
+  // locked by this DB transaction: later replacement or stale CDN bytes remain
+  // unprotected until storage immutability or verified delivery is enforced.
+  if (!readObject) throw new Error("cannot publish without reading the stored package");
+  if (!/^[0-9a-f]{64}\.json$/.test(packageFile)) throw new Error(`${sceneId}: invalid stored object name`);
+  const bytes = await readObject(packageFile);
+  if (createHash("sha256").update(bytes).digest("hex") + ".json" !== packageFile) {
+    throw new Error(`${sceneId}: stored object hash differs from its name`);
+  }
+  let object: ScenePackage;
+  try { object = JSON.parse(bytes.toString("utf8")) as ScenePackage; } catch { throw new Error(`${sceneId}: invalid stored package JSON`); }
+  if (canonical(object) !== canonical(pkg)) throw new Error(`${sceneId}: stored object differs from database package`);
+  checkWordReveal(object.scene);
+  if (!Array.isArray(object.media)) throw new Error(`${sceneId}: invalid media list`);
+  const byName = new Map<string, string>();
+  for (const media of object.media) {
+    if (!media || typeof media.name !== "string" || !media.name || byName.has(media.name) ||
+        typeof media.file !== "string" || !/^[0-9a-f]{64}\.(mp3|png|jpg)$/.test(media.file) ||
+        !Number.isSafeInteger(media.bytes) || media.bytes <= 0 || media.bytes > 5_000_000) {
+      throw new Error(`${sceneId}: invalid media metadata`);
+    }
+    byName.set(media.name, media.file);
+  }
+  const required = mediaNamesOf(object.scene);
+  for (const name of required.audio) {
+    if (!byName.get(name)?.endsWith(".mp3")) throw new Error(`${sceneId}: missing audio ${name} in media list`);
+  }
+  for (const name of required.images) {
+    if (!/\.(jpg|png)$/.test(byName.get(name) ?? "")) throw new Error(`${sceneId}: missing image ${name} in media list`);
+  }
+  // Bound both concurrent buffers and the time spent holding the catalogue lock.
+  // Wait for every read in a failed batch to settle before the transaction exits.
+  for (let offset = 0; offset < object.media.length; offset += 8) {
+    const batch = object.media.slice(offset, offset + 8);
+    const results = await Promise.allSettled(batch.map(async media => {
+      let task = verifiedMedia.get(media.file);
+      if (!task) {
+        task = (async () => {
+          const content = await readObject(media.file);
+          if (createHash("sha256").update(content).digest("hex") !== media.file.slice(0, 64)) {
+            throw new Error(`${sceneId}: media ${media.file} hash differs from its name`);
+          }
+          return content.length;
+        })();
+        verifiedMedia.set(media.file, task);
+      }
+      if (await task !== media.bytes) throw new Error(`${sceneId}: media ${media.file} size differs from the package`);
+    }));
+    const failure = results.find(result => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
+  }
+}
+
 /**
  * Makes the published catalogue the draft one, whole: every draft, the groups
  * and their order. `code` is what the person saw above the list in the Debug
  * app, so a draft catalogue changed since then is refused. `announce` hears
  * what will change once nothing can refuse it.
  */
-export async function publishCatalog(sql: Sql, code: string, announce: (change: PublishChange) => void = () => {}): Promise<void> {
+export async function publishCatalog(sql: Sql, code: string, announce: (change: PublishChange) => void = () => {},
+  readObject?: (file: string) => Promise<Buffer>): Promise<void> {
   await change(sql, async tx => {
     const seen = await catalogFor(tx, "draft");
     if (seen.code !== code) throw new SceneReleaseError("wrong_code", `the draft catalogue is now ${seen.code}, not ${code}`);
@@ -166,6 +233,24 @@ export async function publishCatalog(sql: Sql, code: string, announce: (change: 
       if (!PUBLISHABLE_SCHEMAS.includes(draft.schemaVersion)) {
         throw new SceneReleaseError("unpublishable_schema", `${draft.id}: no released app plays schema ${draft.schemaVersion}`);
       }
+    }
+    // Recheck persisted packages while holding the same transaction lock as publication.
+    const stored = await tx<{ scene_id: string; revision: number; schema_version: number; destination: string; package_file: string; package: ScenePackage }[]>`
+      SELECT scene_id, revision, schema_version, destination, package_file, package
+      FROM scene_releases WHERE status = 'draft' FOR UPDATE`;
+    if (stored.length !== drafts.length) throw new Error("draft catalogue does not match stored packages");
+    // Only retain lengths, not the media themselves: large catalogues share clips and photos.
+    const verifiedMedia = new Map<string, Promise<number>>();
+    for (const row of stored) {
+      const entry = drafts.find(draft => draft.id === row.scene_id);
+      const scene = row.package?.scene;
+      if (!entry || !scene || row.package.packageVersion !== 1 || scene.id !== row.scene_id || scene.revision !== row.revision ||
+          scene.schemaVersion !== row.schema_version || scene.destination !== row.destination || entry.package !== row.package_file ||
+          entry.revision !== row.revision || entry.schemaVersion !== row.schema_version || entry.destination !== row.destination) {
+        throw new Error(`${row.scene_id}: stored package metadata differs from draft catalogue`);
+      }
+      checkWordReveal(scene);
+      await verifyPublicPackage(row.package, row.package_file, row.scene_id, readObject, verifiedMedia);
     }
     // The last push may have come from a branch that does not have every scene.
     const listed = new Set(seen.groups.flatMap(group => group.scenes));
@@ -222,6 +307,7 @@ export async function discardDraft(sql: Sql, sceneId: string, remove: (files: st
  * it, a 場面 the apps did not ship with is taken down.
  */
 export async function rollback(sql: Sql, sceneId: string, upload: (pkg: ScenePackage) => Promise<void>,
+  readObject?: (file: string) => Promise<Buffer>,
 ): Promise<{ revision: number; restoredFrom: number } | { withdrawn: true }> {
   return await change(sql, async tx => {
     const rows = await tx<{ revision: number; status: string; bundled: boolean }[]>`
@@ -236,10 +322,16 @@ export async function rollback(sql: Sql, sceneId: string, upload: (pkg: ScenePac
 
     let restored: ScenePackage | null = null;
     if (before) {
-      const [row] = await tx<{ package: ScenePackage }[]>`
-        SELECT package FROM scene_releases WHERE scene_id = ${sceneId} AND revision = ${before.revision}`;
+      const [row] = await tx<{ package: ScenePackage; schema_version: number; destination: string }[]>`
+        SELECT package, schema_version, destination FROM scene_releases WHERE scene_id = ${sceneId} AND revision = ${before.revision}`;
+      if (!row?.package?.scene || row.package.packageVersion !== 1 || row.package.scene.id !== sceneId ||
+          row.package.scene.revision !== before.revision || row.package.scene.schemaVersion !== row.schema_version ||
+          row.package.scene.destination !== row.destination) throw new Error(`${sceneId}: stored rollback package metadata differs`);
       restored = withRevision(row.package, rows[0].revision + 1);
+      checkWordReveal(restored.scene);
+      if (!PUBLISHABLE_SCHEMAS.includes(restored.scene.schemaVersion)) throw new SceneReleaseError("unpublishable_schema", `${sceneId}: schema cannot be published`);
       await upload(restored);
+      await verifyPublicPackage(restored, encodePackage(restored).file, sceneId, readObject);
     }
     // A draft was numbered to follow the version being rolled back.
     await tx`DELETE FROM scene_releases WHERE scene_id = ${sceneId} AND status = 'draft'`;

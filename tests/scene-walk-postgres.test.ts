@@ -13,13 +13,27 @@ import type { WalkList, WalkState } from "../lib/scene-walk/contracts";
 import type { SceneWalkModel, WalkTurn, WalkTurnRequest } from "../lib/scene-walk/model";
 import { ModelFailure, type TopicChatModel } from "../lib/topic-chat/model";
 import { createSceneSource } from "../lib/scene-walk/scene-source";
-import type { RawScene } from "../lib/scenes/package";
-import { catalogFor, publishCatalog, rollback, saveDraft } from "../lib/scenes/releases";
+import { encodePackage, type RawScene } from "../lib/scenes/package";
+import { publishedPackage } from "./fixtures/scenes/published-package";
+import { catalogFor, publishCatalog, rollback as realRollback, saveDraft } from "../lib/scenes/releases";
 import { migrateSceneReleaseSchema } from "../lib/scenes/schema";
 import { createSceneWalkHandler, SCENE_WALK_PRICING, type SceneWalkAction } from "../lib/scene-walk/service";
 import { migrateTopicChatSchema } from "../lib/topic-chat/schema";
 import { createTopicChatHandler } from "../lib/topic-chat/service";
 import { createTopicChatStore, type TopicChatStore } from "../lib/topic-chat/store";
+
+const rollback: typeof realRollback = async (db, id, upload) => {
+  let readObject: ((file: string) => Promise<Buffer>) | undefined;
+  return realRollback(db, id, async pkg => {
+    await upload(pkg);
+    const encoded = encodePackage(pkg);
+    const fixture = publishedPackage(pkg.scene);
+    readObject = file => file === encoded.file ? Promise.resolve(encoded.body) : fixture.readObject(file);
+  }, file => {
+    if (!readObject) throw new Error("package not uploaded");
+    return readObject(file);
+  });
+};
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
@@ -365,8 +379,9 @@ test("scene walk against isolated PostgreSQL", { skip: !databaseUrl }, async t =
         const text = JSON.stringify({ ...raw, revision, ...change });
         const scene = JSON.parse(revision > 1 ? text.replaceAll("konbini-checkout.heat", `konbini-checkout.heat-${revision}`) : text) as RawScene;
         const groups = [{ id: "konbini-cafe", title, scenes: [scene.id] }];
-        await saveDraft(sql, { packageVersion: 1, scene, media: [] }, groups);
-        await publishCatalog(sql, (await catalogFor(sql, "draft")).code!);
+        const { candidate, readObject } = publishedPackage(scene);
+        await saveDraft(sql, candidate, groups);
+        await publishCatalog(sql, (await catalogFor(sql, "draft")).code!, undefined, readObject);
       };
       const revisionOf = async (userId: string, walkId: string) => (await store.chat(userId, walkId))!.sceneRevision;
       t.beforeEach(async () => { await sql`DELETE FROM scene_releases`; });

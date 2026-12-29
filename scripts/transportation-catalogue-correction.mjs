@@ -1,6 +1,7 @@
 // Guarded, reversible catalogue correction. Default mode is read-only.
 import fs from "node:fs";
 import postgres from "postgres";
+import { dbSsl } from "../lib/db-ssl.ts";
 
 const names = {
   "paraglider": ["利用傘翼在空中滑翔的裝備。", "滑翔傘"],
@@ -15,7 +16,7 @@ const outdoor = ["paraglider", "sandboard", "roller-skates", "skateboard", "bicy
 const ids = [...new Set([...Object.keys(names), ...station, ...outdoor])];
 const apply = process.argv.includes("--apply");
 if (!process.env.DATABASE_URL) throw Error("DATABASE_URL missing");
-const sql = postgres(process.env.DATABASE_URL, { ssl: "require", prepare: false, max: 1 });
+const sql = postgres(process.env.DATABASE_URL, { ssl: dbSsl(process.env.DATABASE_URL), prepare: false, max: 1 });
 try {
   const result = await sql.begin(async tx => {
     if (!apply) await tx`SET TRANSACTION READ ONLY`;

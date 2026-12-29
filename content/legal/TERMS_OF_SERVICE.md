@@ -1,8 +1,8 @@
 # Terms of Service
 
-Last updated: August 13, 2026
+Last updated: December 29, 2026
 
-These Terms of Service govern your access to and use of Tuji, including the Tuji mobile app, website, APIs, subscriptions, AI features, Atlas features, and related services.
+These Terms of Service govern your access to and use of Tuji, including the Tuji mobile apps, website, APIs, paid features, AI features, Atlas features, and related services.
 
 Tuji is provided by Hong Kuok Wai.
 
@@ -21,14 +21,16 @@ If you use the Service on behalf of another person, organization, or company, yo
 Tuji is a language-learning service that may include:
 
 - Picture-based vocabulary learning.
+- Scene practice for everyday and travel situations.
+- Travel maps with vocabulary for places to visit.
 - Spaced-repetition study and review.
-- Favorites, learned words, progress tracking, and learning settings.
+- Favorites, word lists, word notes, learned words, progress tracking, and learning settings.
 - Custom Atlas or picture dictionary features.
 - Image upload and AI-assisted recognition.
-- Public or shared user-generated Atlas items.
-- Push notifications.
-- Free and paid subscription features.
-- Rewarded ads or other optional monetization features.
+- AI vocabulary, grammar, story, topic chat, and scene walk-through features.
+- Public or shared user-generated Atlas items and collections.
+- Study reminders.
+- Free features, Lifetime Membership, and Can Points.
 
 We may add, change, suspend, or remove features at any time, subject to applicable law and platform requirements.
 
@@ -47,7 +49,7 @@ You are responsible for activity that occurs under your account, except where ca
 
 ## 4. Guest or Local Use
 
-Some features may be available without signing in. Local or guest data may be stored on your device and may not be recoverable if you delete the app, clear local storage, change devices, or lose access to the device.
+Some features may be available without signing in. Local or guest data may be stored on your device and may not be recoverable if you delete the app, clear local storage, change devices, or lose access to the device. Your scene practice progress is also kept only on your device, even when you are signed in.
 
 If you later create or sign in to an account, Tuji may sync eligible local data to your account.
 
@@ -61,7 +63,7 @@ You agree not to:
 - Upload images of people without appropriate permission.
 - Violate intellectual property, privacy, publicity, or other rights.
 - Reverse engineer, scrape, copy, overload, attack, interfere with, or disrupt the Service.
-- Attempt to bypass usage limits, subscription checks, rate limits, security controls, moderation controls, or access restrictions.
+- Attempt to bypass usage limits, membership or Can Points checks, rate limits, security controls, moderation controls, or access restrictions.
 - Use bots, automated scripts, or bulk access methods without our written permission.
 - Misrepresent your identity or affiliation.
 - Use the Service to train competing models, datasets, or services without our written permission.
@@ -89,12 +91,13 @@ You represent that you have all rights necessary to upload and use your User Con
 
 ## 7. Public Atlas Content and Moderation
 
-Atlas images and custom items are private by default unless you choose to publish, share, or make them public.
+Atlas images and custom items are private by default unless you choose to publish, share, or make them public. When the iPhone app matches a photo to a travel spot, it may show an option to share the new card on the spot page. That option is selected at first, and you can clear it before you confirm the card.
 
 If you publish or share content:
 
 - Other users or the public may be able to view it.
-- The content may include images, thumbnails, vocabulary labels, translations, category information, and related learning content.
+- The content may include images, thumbnails, vocabulary labels, translations, category information, the travel spot if you share it, and related learning content.
+- Your public profile may be shown with it. The profile shows your Tuji UID, nickname, avatar, bio, the date you joined, and what you have published.
 - Other users may report the content.
 - We may review, reject, remove, restrict, or disable access to the content.
 
@@ -110,70 +113,93 @@ We are not obligated to monitor all content, but we may do so. We may remove con
 
 ## 8. AI Features
 
-Tuji may provide AI-assisted features, including image recognition, vocabulary suggestions, translations, definitions, enrichment, and related learning content.
+Tuji may provide AI-assisted features, including image recognition, vocabulary suggestions, translations, definitions, enrichment, vocabulary and grammar help, stories, topic chat, scene walk-throughs, and related learning content.
 
 You understand and agree that:
 
 - AI results may be inaccurate, incomplete, inappropriate, or misleading.
 - AI results are suggestions and should be reviewed before relying on them.
 - You are responsible for correcting AI-generated content before publishing or using it in important contexts.
-- AI features may depend on third-party providers such as OpenAI, Google Cloud Vision, or Google Translate.
+- AI features may depend on third-party providers such as OpenAI, Anthropic, Google Cloud Vision, or Google Translate.
 - Uploaded images or processed copies may be sent to third-party providers when you use AI recognition.
 - Text labels, translations, vocabulary suggestions, and related content may be sent to third-party providers when you use translation or AI enrichment features.
-- AI features may be subject to usage limits, rate limits, subscription limits, or availability limits.
+- Text that you enter, select, or dictate may be sent to third-party providers when you use AI vocabulary, grammar, story, topic chat, or scene walk-through features.
+- AI features use Can Points (see section 11) and may be subject to usage limits, rate limits, membership limits, or availability limits.
 
 Do not use AI features for legal, medical, financial, safety-critical, emergency, or other high-risk decisions.
 
-## 9. Subscriptions and Paid Features
+## 9. Lifetime Membership and Paid Features
 
-Tuji may offer paid features, including Tuji Pro subscriptions.
+### 9.1 Lifetime Membership and Can Points Packs
 
-Tuji Pro is currently offered as an auto-renewable subscription in the following lengths:
+Tuji offers two kinds of purchase in the app. Both are one-time purchases. They are not subscriptions and do not renew.
 
-- 1 month.
-- 3 months.
-- 6 months.
-- 12 months.
+- Lifetime Membership (永久會員) unlocks the membership features shown in the app before you buy.
+- Can Points packs add points for AI features and are sold only to Lifetime Members (see section 11).
 
-The price of each subscription length is shown in the App Store for your region and may differ between regions. All lengths provide the same Tuji Pro features. We may add, change, or stop offering a subscription length at any time, subject to applicable law and platform requirements; a change does not affect the length or price of a subscription period you have already been charged for.
+Prices are shown in the App Store or Google Play for your region and may differ between regions and stores.
 
-Subscriptions purchased through the Apple App Store are processed by Apple. Your purchase, billing, renewal, cancellation, refund, and payment method are handled by Apple and are subject to Apple's terms and policies.
+Purchases made through the Apple App Store are processed by Apple, and purchases made through Google Play are processed by Google. Your purchase, billing, refund, and payment method are handled by that store and are subject to its terms and policies.
 
-Auto-renewable subscriptions renew automatically unless cancelled before the renewal date through your Apple account settings or other Apple-provided subscription management tools.
+We may store membership status, purchase and refund status, and transaction identifiers so that we can provide paid features and process purchases, refunds, or membership changes.
 
-We may store subscription status, expiration date, and transaction identifiers so that we can provide paid features and process renewals, refunds, or subscription changes.
+Paid features, prices, point amounts, limits, and availability may change over time. If required by law or platform rules, changes will apply according to the notice or consent process provided by Apple, Google, or Tuji.
 
-Subscription features, prices, limits, and availability may change over time. If required by law or platform rules, changes will apply according to the notice, consent, or renewal process provided by Apple or Tuji.
+A purchase does not guarantee that all features will remain unchanged forever. However, we will not intentionally remove paid access in a way that violates applicable law, platform rules, or consumer protection requirements.
 
-Purchasing a subscription does not guarantee that all features will remain unchanged forever. However, we will not intentionally remove paid access in a way that violates applicable law, platform rules, or consumer protection requirements.
+### 9.2 Tuji Pro Subscriptions (No Longer Sold)
+
+Tuji Pro was an auto-renewable subscription sold through the Apple App Store in lengths of 1, 3, 6, and 12 months. It is no longer sold. Accounts that still had Tuji Pro were moved to Lifetime Membership with Can Points. The end of sales does not affect a subscription period you have already been charged for.
+
+If you still have a Tuji Pro subscription, its billing, renewal, cancellation, refund, and payment method are handled by Apple and are subject to Apple's terms and policies. Auto-renewable subscriptions renew automatically unless cancelled before the renewal date through your Apple account settings or other Apple-provided subscription management tools.
+
+We may store subscription status, expiration date, and transaction identifiers so that we can process renewals, refunds, or subscription changes.
 
 ## 10. Refunds and Cancellations
 
-For subscriptions purchased through the App Store, refund and cancellation requests must be handled through Apple unless Apple or applicable law provides otherwise.
+Refunds for App Store purchases are handled by Apple, and refunds for Google Play purchases are handled through Google Play, unless Apple, Google, or applicable law provides otherwise.
 
-Deleting the app or deleting your Tuji account does not automatically cancel an App Store subscription. You must cancel the subscription through your Apple account settings.
+If Lifetime Membership is refunded, the membership is removed from your account and the limits of a free account apply again. Your study progress, word lists, notes, and cards are kept, but you may not be able to use all of them without a membership.
+
+When a purchase is refunded, the unused Can Points that came with it are removed. If some of those points have already been used, new AI requests may be paused while we review the refund. You can still read and study during that time.
+
+Deleting the app or deleting your Tuji account does not refund a purchase and does not automatically cancel an App Store subscription. You must cancel the subscription through your Apple account settings.
 
 If you delete your Tuji account while you still have an active subscription, you may lose access to account-linked features even though the subscription remains managed by Apple.
 
-## 11. Rewarded Ads
+## 11. Can Points
 
-Tuji may offer rewarded ads or similar optional features. Rewards, limits, availability, and eligibility may change at any time.
+Can Points (罐頭點數) are used for AI features in Tuji. The app shows the cost of an AI feature, or its usual range, before you use it. Some features are charged by actual use. Points are charged only when a result is delivered.
 
-We may deny, reverse, or limit rewards if we believe ads were viewed through fraud, automation, abuse, technical manipulation, or violation of these Terms.
+You may get Can Points in these ways:
 
-Rewarded ads may be provided by third-party advertising providers such as Google AdMob and may be subject to their own terms and policies.
+- Trial points, given once to a free account.
+- A one-time gift when you buy Lifetime Membership.
+- A monthly allowance for Lifetime Members, which starts the month after the purchase.
+- Daily check-in points for Lifetime Members after they study, up to a monthly limit.
+- Can Points packs bought in the app.
 
-## 12. Push Notifications
+The current amounts are shown in the app and on our support page at tuji.nexflow.team/support.
 
-If you enable push notifications, Tuji may send reminders, learning prompts, account notices, or service-related messages.
+Monthly allowance points that are not used expire at the end of the month (UTC) and do not carry over. Trial, gift, check-in, and purchased points do not expire.
 
-You can disable notifications through your device settings. Some service-related communications may still be sent through other channels, such as email, where appropriate.
+Can Points can be used only for AI features in Tuji. They cannot be transferred to another account or exchanged for cash.
+
+We may deny, reverse, or limit free points if we believe they were obtained through fraud, automation, abuse, technical manipulation, or violation of these Terms.
+
+## 12. Notifications
+
+If you turn on study reminders, the app schedules them on your device for the time you choose.
+
+You can turn reminders off in the app or disable notifications through your device settings. Some service-related communications may still be sent through other channels, such as email, where appropriate.
 
 ## 13. Account Deletion and Termination
 
 You may delete your account from within the app where available or by contacting us at nexflow0632@gmail.com.
 
 Deleting your account is generally irreversible and may delete account-linked data such as profile information, learning progress, settings, private Atlas images, and custom content, except where retention is required or permitted for legal, security, fraud prevention, billing, backup, dispute resolution, or moderation purposes.
+
+Deleting your account also removes your membership and any remaining Can Points. A purchase stays linked to the Tuji account that made it and cannot be restored to a new account.
 
 We may suspend or terminate your access to the Service if:
 
@@ -200,11 +226,13 @@ You may not copy, modify, distribute, sell, lease, reverse engineer, or create d
 
 ## 16. Third-Party Services
 
-The Service may integrate with or rely on third-party services, including Apple, Google, Supabase, Vercel, Firebase, OpenAI, and other providers.
+The Service may integrate with or rely on third-party services, including Apple, Google (such as Google Play, Google Cloud, and Firebase), Supabase, Cloudflare, Vercel, OpenAI, Anthropic, and other providers.
 
 We are not responsible for third-party services, content, policies, outages, actions, or terms. Your use of third-party services may be subject to their own terms and privacy policies.
 
-## 17. App Store Terms
+## 17. App Store and Google Play Terms
+
+### 17.1 Apple App Store
 
 If you download Tuji from the Apple App Store, the following additional terms apply.
 
@@ -220,7 +248,11 @@ Apple is not responsible for addressing claims by you or any third party relatin
 
 You represent and warrant that you are not located in a country or region subject to a U.S. government embargo or designated by the U.S. government as a terrorist-supporting country, and that you are not listed on any U.S. government list of prohibited or restricted parties.
 
-Apple and its subsidiaries are third-party beneficiaries of this section. Upon your acceptance of these Terms, Apple has the right to enforce this section against you as a third-party beneficiary.
+Apple and its subsidiaries are third-party beneficiaries of this section 17.1. Upon your acceptance of these Terms, Apple has the right to enforce this section 17.1 against you as a third-party beneficiary.
+
+### 17.2 Google Play
+
+If you download Tuji from Google Play, these Terms are between you and Tuji, not Google. Your use of Google Play, including purchases you make through it, is also subject to Google's terms and policies.
 
 ## 18. Service Availability and Changes
 

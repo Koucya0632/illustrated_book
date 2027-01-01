@@ -89,9 +89,9 @@ async function submitNewMemberForReview(
   sourceItemId: string,
 ): Promise<{ reviewStatus: string; published: boolean } | null> {
   try {
-    // Publishing is a privilege this account may have lost (`restricted`), and
-    // a member already under review stays there: either way the item stays a
-    // member and simply does not become visible.
+    // Publishing is a privilege this account may have lost (`restricted`), its
+    // author may be over their limit, and a member already under review stays
+    // there: either way the item stays a member and simply does not become visible.
     const outcome = await atlasPublication().submit(userId, sourceItemId);
     if (!outcome.ok) return null;
     return { reviewStatus: outcome.reviewStatus, published: outcome.published };

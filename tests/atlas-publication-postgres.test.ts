@@ -24,6 +24,8 @@
 //     them as they are: on the way in, and again whenever its author edits them.
 //   - The public row follows the owner's 景點 choice, including through a
 //     re-confirm and a 合集's publication.
+//   - A card over its author's submission limit is not read by the gate and
+//     stays exactly as it was.
 
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -36,7 +38,9 @@ import { deleteImageCascade, deleteItemCascade, storagePathsForUser } from "../l
 import { saveConfirmedItem, writeEnrichment } from "../lib/atlas/item-writes";
 import { collectionWordsShown, wordsShown } from "../lib/atlas/lifecycle-rules";
 import { collectionCoverPath } from "../lib/atlas/collection-cover";
+import { limitSubmission } from "../lib/atlas/submission-limit";
 import type { AtlasCollectionRow } from "../lib/atlas/types";
+import { memoryLimiter } from "./helpers/memory-limiter";
 
 const databaseUrl = process.env.CREDIT_TEST_DATABASE_URL;
 
@@ -90,8 +94,13 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
     /** The public bucket: what anyone holding the address can open. */
     const bucket = new Set<string>();
     let removalFails = false;
+    /** The cards the gate has read. */
+    const read: string[] = [];
+    let limit: PublicationPorts["limitSubmission"] = async () => null;
     const ports: PublicationPorts = {
-      screen: async () => {
+      limitSubmission: (userId) => limit(userId),
+      screen: async (item) => {
+        read.push(item.id);
         await meanwhile.screening?.();
         return screen;
       },
@@ -155,6 +164,66 @@ test("物見 publication lifecycle with real PostgreSQL", { skip: !databaseUrl }
       const again = await pub.submit(owner, id);
       assert.deepEqual(again, { ok: false, reason: "not_allowed" });
       assert.deepEqual(await pub.submit(await user(), id), { ok: false, reason: "not_found" });
+    });
+
+    await t.test("a card over its author's limit is not read and stays as it was", async () => {
+      const owner = await user(), other = await user();
+      const [draft, rejected, withdrawn] = [await card(owner), await live(owner), await live(owner)];
+      assert.ok((await pub.moderate(rejected, "reject")).ok);
+      assert.ok((await pub.withdraw(owner, withdrawn)).ok);
+      const cards = () => Promise.all([draft, rejected, withdrawn].map(item));
+      const events = async () => (await sql`SELECT count(*)::int AS n FROM atlas_moderation_events`)[0].n;
+      const before = { cards: await cards(), events: await events() };
+      const over = { ok: false, bucket: "b", count: 61, limit: 60, retryAfterSeconds: 40 };
+      read.length = 0;
+      for (const [available, expected] of [
+        [true, { ok: false, reason: "rate_limited", retryAfterSeconds: 40 }],
+        [false, { ok: false, reason: "unavailable" }],
+      ] as const) {
+        limit = async (userId) => userId === owner ? { ...over, available } : null;
+        for (const id of [draft, rejected, withdrawn]) {
+          assert.deepEqual(await pub.submit(owner, id), expected);
+          assert.deepEqual(await pub.submit(owner, id, { deferPublication: true }), expected);
+        }
+      }
+      assert.deepEqual(read, []);
+      assert.deepEqual({ cards: await cards(), events: await events() }, before);
+
+      const theirs = await live(other);
+      assert.deepEqual(read, [theirs], "nobody else is held up");
+      limit = async () => null;
+      assert.ok((await pub.submit(owner, draft)).ok, "and it goes through once there is room");
+    });
+
+    await t.test("every time a card is sent counts, however often it is taken back; one that cannot be sent does not", async () => {
+      const owner = await user(), restricted = await user();
+      const [id, theirs] = [await card(owner), await card(restricted)];
+      await sql`INSERT INTO user_moderation_state (user_id, state) VALUES (${restricted}, 'restricted')`;
+      const hit = memoryLimiter();
+      const counted: string[] = [];
+      limit = (userId) => {
+        counted.push(userId);
+        return limitSubmission(userId, hit);
+      };
+      read.length = 0;
+      let sent = 0;
+      for (; sent < 100; sent++) {
+        const out = await pub.submit(owner, id);
+        if (!out.ok) {
+          assert.equal(out.reason, "rate_limited");
+          break;
+        }
+        assert.deepEqual(await pub.submit(owner, id), { ok: false, reason: "not_allowed" });
+        assert.ok((await pub.withdraw(owner, id)).ok);
+      }
+      assert.equal(sent, 60);
+      assert.equal(read.length, 60);
+
+      counted.length = 0;
+      assert.deepEqual(await pub.submit(restricted, theirs), { ok: false, reason: "restricted" });
+      assert.deepEqual(await pub.submit(await user(), id), { ok: false, reason: "not_found" });
+      assert.deepEqual(counted, []);
+      limit = async () => null;
     });
 
     await t.test("an item reports pulled back cannot be put back up by its author", async () => {

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: October 22, 2026
+Last updated: January 1, 2027
 
 Tuji is provided by Hong Kuok Wai. This Privacy Policy explains how we collect, use, disclose, store, and protect information when you use the Tuji mobile app, website, APIs, and related services (together, the "Service").
 
@@ -103,6 +103,8 @@ We may collect limited technical and usage information, including:
 
 Tuji uses Firebase Crashlytics for crash reporting. We configure crash reporting to avoid intentionally sending email addresses, user IDs, uploaded images, learning content, search text, access tokens, or other sensitive content. However, diagnostic reports may include technical information necessary to diagnose crashes and improve app stability.
 
+If you allow tracking on iOS, the Meta SDK may also collect an advertising identifier and technical information about your device, app installation and app sessions to measure our advertising. See section 5.
+
 ### 1.9 Cookies and Local Storage
 
 The Service may use cookies, local storage, and similar technologies to:
@@ -129,6 +131,7 @@ We use information to:
 - Respond to support requests and issue reports.
 - Detect, prevent, and investigate abuse, fraud, security incidents, and service misuse.
 - Debug, maintain, analyze, and improve the Service.
+- Measure the effectiveness of Tuji advertising when you have allowed iOS tracking.
 - Comply with legal obligations and enforce our terms.
 
 ## 3. Legal Bases for Processing
@@ -173,7 +176,9 @@ AI results may be inaccurate. You are responsible for reviewing and correcting A
 
 ## 5. Advertising
 
-Tuji does not show advertising and does not share your information with advertising networks. We do not track you across apps or websites owned by other companies.
+Tuji does not show ads in the app. We may advertise Tuji on other services, including Meta's services. If you allow tracking through Apple's App Tracking Transparency prompt, the iOS app uses the Meta SDK to send Meta an install event and related device and app information, including your advertising identifier, to help measure our advertising. Meta may use this information in accordance with its own privacy policy, including in connection with its advertising services.
+
+The Meta SDK is not started by Tuji for this purpose if you do not allow tracking. You can change your choice in iOS Settings under Privacy & Security > Tracking. Information already shared is subject to Meta's retention practices. Tuji does not use this integration to automatically send your purchases or subscriptions to Meta.
 
 ## 6. How We Share Information
 
@@ -188,6 +193,7 @@ We may share information with the following categories of recipients:
 - Translation providers, such as Google Translate, when translation features are used.
 - Payment processors, such as Apple.
 - Crash reporting and diagnostics providers, such as Firebase Crashlytics.
+- Meta, for iOS advertising measurement when you allow tracking, as described in section 5.
 - Law enforcement, regulators, courts, or other parties when required by law or necessary to protect rights, safety, and security.
 - Other users or the public, only when you choose to publish, share, or make content public.
 
@@ -279,7 +285,7 @@ Categories of personal information we may collect include:
 
 We use these categories for the purposes described in this Privacy Policy.
 
-We do not sell personal information. We do not knowingly share personal information for cross-context behavioral advertising. We do not use or disclose sensitive personal information for purposes other than those permitted by applicable law.
+We do not sell personal information. If you allow iOS tracking, the disclosure to Meta described in section 5 may be considered sharing for cross-context behavioral advertising under California law. You can decline or turn off tracking in iOS Settings as described in section 5, or contact us to exercise applicable rights. We do not use or disclose sensitive personal information for purposes other than those permitted by applicable law.
 
 California residents may request access, correction, deletion, and information about our data practices by contacting nexflow0632@gmail.com.
 
@@ -300,6 +306,7 @@ The Service may rely on third-party services, including:
 - Google for Google Sign-In, Google Cloud Vision, Google Translate, and Firebase Crashlytics.
 - OpenAI for AI image recognition and related card content.
 - Anthropic for the AI vocabulary, grammar, story, and topic chat features.
+- Meta for advertising measurement in the iOS app when you allow tracking.
 
 Your use of third-party services may be subject to their own terms and privacy policies.
 

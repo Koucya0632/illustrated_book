@@ -1,0 +1,1521 @@
+{
+  "status": "draft pending independent semantic and native review; not published",
+  "sentences": [
+    {
+      "id": "group-work",
+      "example": 0,
+      "language": "en",
+      "text": "We do group work in class.",
+      "spans": [
+        {
+          "text": "We",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我們",
+            "ja": "私たち",
+            "en": "we"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "do",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "進行",
+            "ja": "する",
+            "en": "do"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "group work",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "小組活動",
+            "ja": "グループワーク",
+            "en": "group work"
+          }
+        },
+        {
+          "text": " in ",
+          "clickable": false
+        },
+        {
+          "text": "class",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "課堂",
+            "ja": "授業",
+            "en": "class"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "group-work",
+      "example": 0,
+      "language": "ja",
+      "text": "授業でグループワークをします。",
+      "spans": [
+        {
+          "text": "授業",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "課堂",
+            "ja": "授業",
+            "en": "class"
+          },
+          "kana": "じゅぎょう"
+        },
+        {
+          "text": "で",
+          "clickable": false
+        },
+        {
+          "text": "グループワーク",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "小組活動",
+            "ja": "グループワーク",
+            "en": "group work"
+          },
+          "kana": "ぐるーぷわーく"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "します",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "進行",
+            "ja": "します",
+            "en": "do"
+          },
+          "kana": "します"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "group-work",
+      "example": 1,
+      "language": "en",
+      "text": "During group work, we share our ideas before choosing one.",
+      "spans": [
+        {
+          "text": "During ",
+          "clickable": false
+        },
+        {
+          "text": "group work",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "小組活動",
+            "ja": "グループワーク",
+            "en": "group work"
+          }
+        },
+        {
+          "text": ", ",
+          "clickable": false
+        },
+        {
+          "text": "we",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我們",
+            "ja": "私たち",
+            "en": "we"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "share",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "分享",
+            "ja": "出し合う",
+            "en": "share"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "our",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我們的",
+            "ja": "私たちの",
+            "en": "our"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "ideas",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "想法",
+            "ja": "意見",
+            "en": "ideas"
+          }
+        },
+        {
+          "text": " before ",
+          "clickable": false
+        },
+        {
+          "text": "choosing",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "選擇",
+            "ja": "選ぶこと",
+            "en": "choosing"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "one",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "一個",
+            "ja": "一つ",
+            "en": "one"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "group-work",
+      "example": 1,
+      "language": "ja",
+      "text": "グループワークでは、一つ選ぶ前に意見を出し合います。",
+      "spans": [
+        {
+          "text": "グループワーク",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "小組活動",
+            "ja": "グループワーク",
+            "en": "group work"
+          },
+          "kana": "ぐるーぷわーく"
+        },
+        {
+          "text": "では、",
+          "clickable": false
+        },
+        {
+          "text": "一つ",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "一個",
+            "ja": "一つ",
+            "en": "one"
+          },
+          "kana": "ひとつ"
+        },
+        {
+          "text": "選ぶ",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "選擇",
+            "ja": "選ぶ",
+            "en": "choose"
+          },
+          "kana": "えらぶ"
+        },
+        {
+          "text": "前",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "之前",
+            "ja": "前",
+            "en": "before"
+          },
+          "kana": "まえ"
+        },
+        {
+          "text": "に",
+          "clickable": false
+        },
+        {
+          "text": "意見",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "意見",
+            "ja": "意見",
+            "en": "ideas"
+          },
+          "kana": "いけん"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "出し合います",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "互相分享",
+            "ja": "出し合います",
+            "en": "share with one another"
+          },
+          "kana": "だしあいます"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "presentation-slide",
+      "example": 0,
+      "language": "en",
+      "text": "Please look at this slide.",
+      "spans": [
+        {
+          "text": "Please ",
+          "clickable": false
+        },
+        {
+          "text": "look at",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "看",
+            "ja": "見てください",
+            "en": "look at"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "this",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "這張",
+            "ja": "この",
+            "en": "this"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "slide",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "投影片",
+            "ja": "スライド",
+            "en": "slide"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "presentation-slide",
+      "example": 0,
+      "language": "ja",
+      "text": "このスライドを見てください。",
+      "spans": [
+        {
+          "text": "この",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "這張",
+            "ja": "この",
+            "en": "this"
+          },
+          "kana": "この"
+        },
+        {
+          "text": "スライド",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "投影片",
+            "ja": "スライド",
+            "en": "slide"
+          },
+          "kana": "すらいど"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "見てください",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "請看",
+            "ja": "見てください",
+            "en": "please look"
+          },
+          "kana": "みてください"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "presentation-slide",
+      "example": 1,
+      "language": "en",
+      "text": "I edited the slide because the chart was hard to read.",
+      "spans": [
+        {
+          "text": "I",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "I"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "edited",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "編輯了",
+            "ja": "編集した",
+            "en": "edited"
+          }
+        },
+        {
+          "text": " the ",
+          "clickable": false
+        },
+        {
+          "text": "slide",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "投影片",
+            "ja": "スライド",
+            "en": "slide"
+          }
+        },
+        {
+          "text": " because the ",
+          "clickable": false
+        },
+        {
+          "text": "chart",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "圖表",
+            "ja": "グラフ",
+            "en": "chart"
+          }
+        },
+        {
+          "text": " was ",
+          "clickable": false
+        },
+        {
+          "text": "hard to read",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "難以看清",
+            "ja": "見にくい",
+            "en": "hard to read"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "presentation-slide",
+      "example": 1,
+      "language": "ja",
+      "text": "グラフが見にくかったので、スライドを編集しました。",
+      "spans": [
+        {
+          "text": "グラフ",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "圖表",
+            "ja": "グラフ",
+            "en": "chart"
+          },
+          "kana": "ぐらふ"
+        },
+        {
+          "text": "が",
+          "clickable": false
+        },
+        {
+          "text": "見にくかった",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "不易看清",
+            "ja": "見にくかった",
+            "en": "was hard to read"
+          },
+          "kana": "みにくかった"
+        },
+        {
+          "text": "ので、",
+          "clickable": false
+        },
+        {
+          "text": "スライド",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "投影片",
+            "ja": "スライド",
+            "en": "slide"
+          },
+          "kana": "すらいど"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "編集しました",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "編輯了",
+            "ja": "編集しました",
+            "en": "edited"
+          },
+          "kana": "へんしゅうしました"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "due-date",
+      "example": 0,
+      "language": "en",
+      "text": "The due date is Friday.",
+      "spans": [
+        {
+          "text": "The ",
+          "clickable": false
+        },
+        {
+          "text": "due date",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "繳交期限",
+            "ja": "提出期限",
+            "en": "due date"
+          }
+        },
+        {
+          "text": " is ",
+          "clickable": false
+        },
+        {
+          "text": "Friday",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "星期五",
+            "ja": "金曜日",
+            "en": "Friday"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "due-date",
+      "example": 0,
+      "language": "ja",
+      "text": "提出期限は金曜日です。",
+      "spans": [
+        {
+          "text": "提出期限",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "繳交期限",
+            "ja": "提出期限",
+            "en": "due date"
+          },
+          "kana": "ていしゅつきげん"
+        },
+        {
+          "text": "は",
+          "clickable": false
+        },
+        {
+          "text": "金曜日",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "星期五",
+            "ja": "金曜日",
+            "en": "Friday"
+          },
+          "kana": "きんようび"
+        },
+        {
+          "text": "です。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "due-date",
+      "example": 1,
+      "language": "en",
+      "text": "I checked the due date before I planned my week.",
+      "spans": [
+        {
+          "text": "I",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "I"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "checked",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "確認了",
+            "ja": "確認した",
+            "en": "checked"
+          }
+        },
+        {
+          "text": " the ",
+          "clickable": false
+        },
+        {
+          "text": "due date",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "繳交期限",
+            "ja": "提出期限",
+            "en": "due date"
+          }
+        },
+        {
+          "text": " before ",
+          "clickable": false
+        },
+        {
+          "text": "I",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "I"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "planned",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "安排",
+            "ja": "立てた",
+            "en": "planned"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "my",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我的",
+            "ja": "私の",
+            "en": "my"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "week",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "這週",
+            "ja": "一週間",
+            "en": "week"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "due-date",
+      "example": 1,
+      "language": "ja",
+      "text": "一週間の予定を立てる前に、提出期限を確認しました。",
+      "spans": [
+        {
+          "text": "一週間",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "一週",
+            "ja": "一週間",
+            "en": "one week"
+          },
+          "kana": "いっしゅうかん"
+        },
+        {
+          "text": "の",
+          "clickable": false
+        },
+        {
+          "text": "予定",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "計畫",
+            "ja": "予定",
+            "en": "plans"
+          },
+          "kana": "よてい"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "立てる",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "安排",
+            "ja": "立てる",
+            "en": "make"
+          },
+          "kana": "たてる"
+        },
+        {
+          "text": "前",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "之前",
+            "ja": "前",
+            "en": "before"
+          },
+          "kana": "まえ"
+        },
+        {
+          "text": "に、",
+          "clickable": false
+        },
+        {
+          "text": "提出期限",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "繳交期限",
+            "ja": "提出期限",
+            "en": "due date"
+          },
+          "kana": "ていしゅつきげん"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "確認しました",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "確認了",
+            "ja": "確認しました",
+            "en": "checked"
+          },
+          "kana": "かくにんしました"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "assignment-extension",
+      "example": 0,
+      "language": "en",
+      "text": "I asked my teacher for more time on my assignment.",
+      "spans": [
+        {
+          "text": "I",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "I"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "asked",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "請求",
+            "ja": "頼んだ",
+            "en": "asked"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "my",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我的",
+            "ja": "私の",
+            "en": "my"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "teacher",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "老師",
+            "ja": "先生",
+            "en": "teacher"
+          }
+        },
+        {
+          "text": " for ",
+          "clickable": false
+        },
+        {
+          "text": "more",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "更多",
+            "ja": "もっと",
+            "en": "more"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "time",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "時間",
+            "ja": "時間",
+            "en": "time"
+          }
+        },
+        {
+          "text": " on ",
+          "clickable": false
+        },
+        {
+          "text": "my",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我的",
+            "ja": "私の",
+            "en": "my"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "assignment",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "作業",
+            "ja": "課題",
+            "en": "assignment"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "assignment-extension",
+      "example": 0,
+      "language": "ja",
+      "text": "先生に課題の期限を延ばしてほしいと頼みました。",
+      "spans": [
+        {
+          "text": "先生",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "老師",
+            "ja": "先生",
+            "en": "teacher"
+          },
+          "kana": "せんせい"
+        },
+        {
+          "text": "に",
+          "clickable": false
+        },
+        {
+          "text": "課題",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "作業",
+            "ja": "課題",
+            "en": "assignment"
+          },
+          "kana": "かだい"
+        },
+        {
+          "text": "の",
+          "clickable": false
+        },
+        {
+          "text": "期限",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "期限",
+            "ja": "期限",
+            "en": "deadline"
+          },
+          "kana": "きげん"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "延ばしてほしい",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "希望延長",
+            "ja": "延ばしてほしい",
+            "en": "want extended"
+          },
+          "kana": "のばしてほしい"
+        },
+        {
+          "text": "と",
+          "clickable": false
+        },
+        {
+          "text": "頼みました",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "請求了",
+            "ja": "頼みました",
+            "en": "asked"
+          },
+          "kana": "たのみました"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "assignment-extension",
+      "example": 1,
+      "language": "en",
+      "text": "My tutor agreed to extend my assignment deadline because I was ill.",
+      "spans": [
+        {
+          "text": "My",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我的",
+            "ja": "私の",
+            "en": "my"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "tutor",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "導師",
+            "ja": "チューター",
+            "en": "tutor"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "agreed",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "同意",
+            "ja": "同意した",
+            "en": "agreed"
+          }
+        },
+        {
+          "text": " to ",
+          "clickable": false
+        },
+        {
+          "text": "extend",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "延長",
+            "ja": "延ばす",
+            "en": "extend"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "my",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我的",
+            "ja": "私の",
+            "en": "my"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "assignment deadline",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "作業繳交期限",
+            "ja": "課題の提出期限",
+            "en": "assignment deadline"
+          }
+        },
+        {
+          "text": " because ",
+          "clickable": false
+        },
+        {
+          "text": "I",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "I"
+          }
+        },
+        {
+          "text": " was ",
+          "clickable": false
+        },
+        {
+          "text": "ill",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "身體不適",
+            "ja": "体調が悪い",
+            "en": "ill"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "assignment-extension",
+      "example": 1,
+      "language": "ja",
+      "text": "体調が悪かったので、チューターは私の課題の提出期限を延ばすことに同意しました。",
+      "spans": [
+        {
+          "text": "体調",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "身體狀況",
+            "ja": "体調",
+            "en": "health"
+          },
+          "kana": "たいちょう"
+        },
+        {
+          "text": "が",
+          "clickable": false
+        },
+        {
+          "text": "悪かった",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "不好",
+            "ja": "悪かった",
+            "en": "was poor"
+          },
+          "kana": "わるかった"
+        },
+        {
+          "text": "ので、",
+          "clickable": false
+        },
+        {
+          "text": "チューター",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "導師",
+            "ja": "チューター",
+            "en": "tutor"
+          },
+          "kana": "ちゅーたー"
+        },
+        {
+          "text": "は",
+          "clickable": false
+        },
+        {
+          "text": "私",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "my"
+          },
+          "kana": "わたし"
+        },
+        {
+          "text": "の",
+          "clickable": false
+        },
+        {
+          "text": "課題",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "作業",
+            "ja": "課題",
+            "en": "assignment"
+          },
+          "kana": "かだい"
+        },
+        {
+          "text": "の",
+          "clickable": false
+        },
+        {
+          "text": "提出期限",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "繳交期限",
+            "ja": "提出期限",
+            "en": "submission deadline"
+          },
+          "kana": "ていしゅつきげん"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "延ばす",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "延長",
+            "ja": "延ばす",
+            "en": "extend"
+          },
+          "kana": "のばす"
+        },
+        {
+          "text": "ことに",
+          "clickable": false
+        },
+        {
+          "text": "同意しました",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "同意了",
+            "ja": "同意しました",
+            "en": "agreed"
+          },
+          "kana": "どういしました"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "roll-call",
+      "example": 0,
+      "language": "en",
+      "text": "The teacher takes roll call.",
+      "spans": [
+        {
+          "text": "The ",
+          "clickable": false
+        },
+        {
+          "text": "teacher",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "老師",
+            "ja": "先生",
+            "en": "teacher"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "takes",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "進行",
+            "ja": "取る",
+            "en": "takes"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "roll call",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "點名",
+            "ja": "点呼",
+            "en": "roll call"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "roll-call",
+      "example": 0,
+      "language": "ja",
+      "text": "先生が点呼を取ります。",
+      "spans": [
+        {
+          "text": "先生",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "老師",
+            "ja": "先生",
+            "en": "teacher"
+          },
+          "kana": "せんせい"
+        },
+        {
+          "text": "が",
+          "clickable": false
+        },
+        {
+          "text": "点呼",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "點名",
+            "ja": "点呼",
+            "en": "roll call"
+          },
+          "kana": "てんこ"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "取ります",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "進行",
+            "ja": "取ります",
+            "en": "takes"
+          },
+          "kana": "とります"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "roll-call",
+      "example": 1,
+      "language": "en",
+      "text": "I answered when the teacher called my name during roll call.",
+      "spans": [
+        {
+          "text": "I",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我",
+            "ja": "私",
+            "en": "I"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "answered",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "回答了",
+            "ja": "返事をした",
+            "en": "answered"
+          }
+        },
+        {
+          "text": " when the ",
+          "clickable": false
+        },
+        {
+          "text": "teacher",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "老師",
+            "ja": "先生",
+            "en": "teacher"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "called",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "叫",
+            "ja": "呼んだ",
+            "en": "called"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "my",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "我的",
+            "ja": "私の",
+            "en": "my"
+          }
+        },
+        {
+          "text": " ",
+          "clickable": false
+        },
+        {
+          "text": "name",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "名字",
+            "ja": "名前",
+            "en": "name"
+          }
+        },
+        {
+          "text": " during ",
+          "clickable": false
+        },
+        {
+          "text": "roll call",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "點名",
+            "ja": "点呼",
+            "en": "roll call"
+          }
+        },
+        {
+          "text": ".",
+          "clickable": false
+        }
+      ]
+    },
+    {
+      "id": "roll-call",
+      "example": 1,
+      "language": "ja",
+      "text": "点呼で先生に名前を呼ばれたとき、返事をしました。",
+      "spans": [
+        {
+          "text": "点呼",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "點名",
+            "ja": "点呼",
+            "en": "roll call"
+          },
+          "kana": "てんこ"
+        },
+        {
+          "text": "で",
+          "clickable": false
+        },
+        {
+          "text": "先生",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "老師",
+            "ja": "先生",
+            "en": "teacher"
+          },
+          "kana": "せんせい"
+        },
+        {
+          "text": "に",
+          "clickable": false
+        },
+        {
+          "text": "名前",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "名字",
+            "ja": "名前",
+            "en": "name"
+          },
+          "kana": "なまえ"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "呼ばれた",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "被叫到",
+            "ja": "呼ばれた",
+            "en": "was called"
+          },
+          "kana": "よばれた"
+        },
+        {
+          "text": "とき",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "時候",
+            "ja": "とき",
+            "en": "when"
+          },
+          "kana": "とき"
+        },
+        {
+          "text": "、",
+          "clickable": false
+        },
+        {
+          "text": "返事",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "回應",
+            "ja": "返事",
+            "en": "answer"
+          },
+          "kana": "へんじ"
+        },
+        {
+          "text": "を",
+          "clickable": false
+        },
+        {
+          "text": "しました",
+          "clickable": true,
+          "gloss": {
+            "zh-Hant": "做了",
+            "ja": "しました",
+            "en": "gave"
+          },
+          "kana": "しました"
+        },
+        {
+          "text": "。",
+          "clickable": false
+        }
+      ]
+    }
+  ]
+}
